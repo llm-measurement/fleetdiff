@@ -4,9 +4,11 @@ Append an optional cache-write review to the existing single-period session
 report. It measures recorded cache-write tokens after request-start gaps, with
 catalog estimates and explicit coverage.
 
+Run this feature from a source checkout:
+
 ```sh
-fleetdiff investigate --litellm-spend spend.csv --cache-pauses
-fleetdiff investigate --litellm-spend spend.csv --cache-pauses \
+go run ./cmd/fleetdiff investigate --litellm-spend spend.csv --cache-pauses
+go run ./cmd/fleetdiff investigate --litellm-spend spend.csv --cache-pauses \
   --period 2026-10-03 --cache-ttl 5m --format json
 ```
 

@@ -72,8 +72,9 @@ or `session` for another view; add `--format json` for automation.
 [Export guide](examples/litellm-spend/README.md); [compare recorded cache reuse](docs/CACHE.md).
 For a single-period [session-budget review](docs/SESSION_BUDGET.md), add
 `--session-budget-usd 1.00` instead of a two-period grouping.
-Add `--cache-pauses` for an optional [cache-write pause review](docs/CACHE_PAUSES.md)
-with per-row lifetimes, fallback assumptions and missing-count coverage.
+From a source checkout, add `--cache-pauses` for an optional
+[cache-write pause review](docs/CACHE_PAUSES.md) with per-row lifetimes,
+fallback assumptions and missing-count coverage.
 To check for missing spend-log rows, [export the daily counts too](docs/ROW_COVERAGE.md)
 and add `--litellm-daily-spend "$export_dir/daily.csv"`; totals stay as recorded.
 
