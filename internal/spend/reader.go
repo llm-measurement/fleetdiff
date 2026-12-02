@@ -91,8 +91,21 @@ func allowedColumn(name string) bool {
 		"total_tokens", "spend", "status", "session_id", "startTime", "endTime", "cache_read_input_tokens",
 		"cache_write_input_tokens", "reasoning_output_tokens", "agent_id", "rejection_kind", "request_tags":
 		return true
-	case "cache_write_5m_input_tokens", "cache_write_1h_input_tokens":
+	}
+	return false
+}
+
+type spendReadOptions struct {
+	routing, cachePauses bool
+}
+
+func readerColumn(name string, opts spendReadOptions) bool {
+	if allowedColumn(name) || opts.routing && routingReaderColumn(name) {
 		return true
+	}
+	switch name {
+	case "cache_write_5m_input_tokens", "cache_write_1h_input_tokens":
+		return opts.cachePauses
 	}
 	return false
 }
@@ -105,11 +118,11 @@ func routingReaderColumn(name string) bool {
 	return false
 }
 
-func retainSpendEmpty(name string, routing bool) bool {
+func retainSpendEmpty(name string, opts spendReadOptions) bool {
 	if name == "rejection_kind" || name == "request_tags" {
 		return true
 	}
-	return routing && (routingReaderColumn(name) || name == "agent_id" || name == "model" || name == "model_id")
+	return opts.routing && (routingReaderColumn(name) || name == "agent_id" || name == "model" || name == "model_id")
 }
 
 // Read streams a regular file without modifying it. The caller must discard
@@ -118,23 +131,12 @@ func retainSpendEmpty(name string, routing bool) bool {
 // CSV record bytes include line endings; JSON array record bytes exclude the
 // array delimiters. Field limits apply to decoded text, including ignored fields.
 func Read(path string, visit func(Row) error) error {
-	return readSpend(path, withoutPauseDetails(visit), false)
+	return readSpend(path, visit, spendReadOptions{})
 }
 
 // ReadCachePauses retains the two scalar TTL projections, never raw metadata.
 func ReadCachePauses(path string, visit func(Row) error) error {
-	return readSpend(path, visit, false)
-}
-
-func withoutPauseDetails(visit func(Row) error) func(Row) error {
-	if visit == nil {
-		return nil
-	}
-	return func(row Row) error {
-		delete(row.Values, "cache_write_5m_input_tokens")
-		delete(row.Values, "cache_write_1h_input_tokens")
-		return visit(row)
-	}
+	return readSpend(path, visit, spendReadOptions{cachePauses: true})
 }
 
 // ReadRouting uses Read's limits and validation while retaining the optional
@@ -143,7 +145,7 @@ func withoutPauseDetails(visit func(Row) error) func(Row) error {
 // are retained as empty strings; absent columns remain absent. Numeric text is
 // preserved without interpretation, including invalid fallback count spellings.
 func ReadRouting(path string, visit func(Row) error) error {
-	return readSpend(path, withoutPauseDetails(visit), true)
+	return readSpend(path, visit, spendReadOptions{routing: true})
 }
 
 // ReadRoutingRoot validates an export through an already-held directory. It
@@ -166,10 +168,10 @@ func ReadRoutingRoot(root *os.Root, name string, visit func(Row) error) error {
 	if ext != ".csv" && ext != ".json" && ext != ".jsonl" {
 		return errSpendType
 	}
-	return readSpendRoot(root, name, info, ext, withoutPauseDetails(visit), true)
+	return readSpendRoot(root, name, info, ext, visit, spendReadOptions{routing: true})
 }
 
-func readSpend(path string, visit func(Row) error, routing bool) error {
+func readSpend(path string, visit func(Row) error, opts spendReadOptions) error {
 	if visit == nil {
 		return errors.New("spend row visitor is required; configure an importer before reading")
 	}
@@ -189,10 +191,10 @@ func readSpend(path string, visit func(Row) error, routing bool) error {
 		return errSpendFile
 	}
 	defer root.Close()
-	return readSpendRoot(root, filepath.Base(path), info, ext, visit, routing)
+	return readSpendRoot(root, filepath.Base(path), info, ext, visit, opts)
 }
 
-func readSpendRoot(root *os.Root, name string, info os.FileInfo, ext string, visit func(Row) error, routing bool) error {
+func readSpendRoot(root *os.Root, name string, info os.FileInfo, ext string, visit func(Row) error, opts spendReadOptions) error {
 	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return errSpendFile
@@ -205,7 +207,7 @@ func readSpendRoot(root *os.Root, name string, info os.FileInfo, ext string, vis
 	if current.Size() > MaxFileBytes {
 		return errSpendSize
 	}
-	return readSpendStreamMode(f, ext, MaxFileBytes, visit, routing)
+	return readSpendStreamOptions(f, ext, MaxFileBytes, visit, opts)
 }
 
 // Keep a byte budget on the open descriptor as well as checking its initial
@@ -246,21 +248,25 @@ func readSpendStream(r io.Reader, ext string, limit int64, visit func(Row) error
 }
 
 func readSpendStreamMode(r io.Reader, ext string, limit int64, visit func(Row) error, routing bool) error {
+	return readSpendStreamOptions(r, ext, limit, visit, spendReadOptions{routing: routing})
+}
+
+func readSpendStreamOptions(r io.Reader, ext string, limit int64, visit func(Row) error, opts spendReadOptions) error {
 	b := bufio.NewReaderSize(&spendByteBudget{r: r, left: limit}, 4096)
 	// A fixed record buffer bounds framing before csv/json can allocate fields.
 	frame := make([]byte, 0, MaxRowBytes)
 	switch ext {
 	case ".csv":
-		return readSpendCSV(b, frame, visit, routing)
+		return readSpendCSV(b, frame, visit, opts)
 	case ".json":
-		return readSpendArray(b, frame, visit, routing)
+		return readSpendArray(b, frame, visit, opts)
 	case ".jsonl":
-		return readSpendLines(b, frame, visit, routing)
+		return readSpendLines(b, frame, visit, opts)
 	}
 	return errSpendType
 }
 
-func readSpendCSV(b *bufio.Reader, frame []byte, visit func(Row) error, routing bool) error {
+func readSpendCSV(b *bufio.Reader, frame []byte, visit func(Row) error, opts spendReadOptions) error {
 	var header []string
 	number := 0
 	var source bytes.Reader
@@ -334,7 +340,7 @@ func readSpendCSV(b *bufio.Reader, frame []byte, visit func(Row) error, routing 
 		}
 		values := make(map[string]string)
 		for i, value := range record {
-			if (value != "" || retainSpendEmpty(header[i], routing)) && (allowedColumn(header[i]) || routing && routingReaderColumn(header[i])) {
+			if (value != "" || retainSpendEmpty(header[i], opts)) && readerColumn(header[i], opts) {
 				// csv fields share a backing string; clone retained values so ignored
 				// content does not survive in rows held by the visitor.
 				values[header[i]] = strings.Clone(value)
@@ -404,7 +410,7 @@ func spendJSONReadError(err error) error {
 	return err
 }
 
-func readSpendArray(b *bufio.Reader, frame []byte, visit func(Row) error, routing bool) error {
+func readSpendArray(b *bufio.Reader, frame []byte, visit func(Row) error, opts spendReadOptions) error {
 	c, err := nextSpendJSONByte(b)
 	if err == nil && c == '{' {
 		return errSpendAggregate
@@ -453,7 +459,7 @@ func readSpendArray(b *bufio.Reader, frame []byte, visit func(Row) error, routin
 			}
 			frame = append(frame, c)
 		}
-		values, decodeErr := decodeSpendJSON(frame, 1, routing)
+		values, decodeErr := decodeSpendJSON(frame, 1, opts)
 		if decodeErr != nil {
 			return decodeErr
 		}
@@ -482,7 +488,7 @@ func readSpendArray(b *bufio.Reader, frame []byte, visit func(Row) error, routin
 	return nil
 }
 
-func readSpendLines(b *bufio.Reader, frame []byte, visit func(Row) error, routing bool) error {
+func readSpendLines(b *bufio.Reader, frame []byte, visit func(Row) error, opts spendReadOptions) error {
 	number := 0
 	for {
 		frame = frame[:0]
@@ -510,7 +516,7 @@ func readSpendLines(b *bufio.Reader, frame []byte, visit func(Row) error, routin
 		if number == MaxRows {
 			return errSpendRows
 		}
-		values, err := decodeSpendJSON(data, 0, routing)
+		values, err := decodeSpendJSON(data, 0, opts)
 		if err != nil {
 			return err
 		}
@@ -622,7 +628,7 @@ func spendJSONStringEnd(data []byte, i int) (int, error) {
 	return 0, errSpendJSON
 }
 
-func decodeSpendJSON(data []byte, outerDepth int, routing bool) (map[string]string, error) {
+func decodeSpendJSON(data []byte, outerDepth int, opts spendReadOptions) (map[string]string, error) {
 	if err := preflightSpendJSON(data, outerDepth); err != nil {
 		return nil, err
 	}
@@ -633,13 +639,13 @@ func decodeSpendJSON(data []byte, outerDepth int, routing bool) (map[string]stri
 	dec.UseNumber()
 	_, _ = dec.Token() // json.Valid has checked the complete bounded record.
 	values := make(map[string]string)
-	if err := spendJSONObject(dec, values, routing); err != nil {
+	if err := spendJSONObject(dec, values, opts); err != nil {
 		return nil, err
 	}
 	return values, nil
 }
 
-func spendJSONObject(dec *json.Decoder, values map[string]string, routing bool) error {
+func spendJSONObject(dec *json.Decoder, values map[string]string, opts spendReadOptions) error {
 	seen := make(map[string]bool)
 	for dec.More() {
 		token, _ := dec.Token()
@@ -649,8 +655,8 @@ func spendJSONObject(dec *json.Decoder, values map[string]string, routing bool) 
 		}
 		seen[key] = true
 		token, _ = dec.Token()
-		if values != nil && (allowedColumn(key) || routing && routingReaderColumn(key)) {
-			if retainSpendEmpty(key, routing) {
+		if values != nil && readerColumn(key, opts) {
+			if retainSpendEmpty(key, opts) {
 				values[key] = ""
 			}
 			switch value := token.(type) {
@@ -678,7 +684,7 @@ func spendJSONObject(dec *json.Decoder, values map[string]string, routing bool) 
 func skipSpendJSONValue(dec *json.Decoder, token json.Token) error {
 	switch token {
 	case json.Delim('{'):
-		return spendJSONObject(dec, nil, false)
+		return spendJSONObject(dec, nil, spendReadOptions{})
 	case json.Delim('['):
 		for dec.More() {
 			token, _ := dec.Token()
