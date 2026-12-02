@@ -9,6 +9,10 @@
 \else
 \set usage_details true
 \endif
+\if :{?cache_pause_details}
+\else
+\set cache_pause_details false
+\endif
 \if :{?routing_details}
 \else
 \set routing_details false
@@ -66,6 +70,18 @@ SELECT CASE WHEN :'usage_details'::boolean THEN $details$
        , (metadata #>> '{additional_usage_values,completion_tokens_details,reasoning_tokens}')::bigint
            AS reasoning_output_tokens
 $details$ ELSE '' END AS detail_projection
+\gset
+
+-- Opt-in TTL components from the pinned 1.104.0 normalized writer.
+-- Keep text and NULL: no casts, coalesce, sums or raw metadata export.
+SELECT CASE WHEN :'cache_pause_details'::boolean THEN $pause$
+       , CASE WHEN jsonb_typeof(metadata #> '{additional_usage_values,prompt_tokens_details,cache_creation_token_details,ephemeral_5m_input_tokens}') IN ('number', 'string')
+           THEN metadata #>> '{additional_usage_values,prompt_tokens_details,cache_creation_token_details,ephemeral_5m_input_tokens}' END
+           AS cache_write_5m_input_tokens
+       , CASE WHEN jsonb_typeof(metadata #> '{additional_usage_values,prompt_tokens_details,cache_creation_token_details,ephemeral_1h_input_tokens}') IN ('number', 'string')
+           THEN metadata #>> '{additional_usage_values,prompt_tokens_details,cache_creation_token_details,ephemeral_1h_input_tokens}' END
+           AS cache_write_1h_input_tokens
+$pause$ ELSE '' END AS pause_projection
 \gset
 
 -- Opt-in, pinned routing paths. Keep counts as text: malformed values must not
@@ -127,7 +143,7 @@ SELECT format($projection$
   WHERE "startTime" >= (%L::timestamptz AT TIME ZONE 'UTC')
     AND "startTime" < (%L::timestamptz AT TIME ZONE 'UTC')
   ORDER BY "startTime", request_id COLLATE "C"
-$projection$, :'detail_projection' || :'routing_projection' || :'tag_projection', :'start_utc', :'end_utc') AS export_query
+$projection$, :'detail_projection' || :'pause_projection' || :'routing_projection' || :'tag_projection', :'start_utc', :'end_utc') AS export_query
 \gset
 
 -- Write one client-local file in one pass; JSONL replaces the default CSV.

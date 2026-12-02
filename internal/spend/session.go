@@ -27,6 +27,8 @@ type SessionOptions struct {
 	Top                          int
 	ShowHashes                   bool
 	Now                          time.Time
+	CachePauses                  bool
+	CacheTTL                     string
 }
 
 type Distribution struct {
@@ -114,6 +116,7 @@ type SessionReport struct {
 
 	AgentAttribution           *SessionAgentCoverage           `json:"agent_attribution,omitempty"`
 	AgentAttributionByCallType map[string]SessionAgentCoverage `json:"agent_attribution_by_call_type,omitempty"`
+	CachePauses                *CachePauseReport               `json:"cache_pauses,omitempty"`
 }
 
 type sessionState struct {
@@ -463,7 +466,7 @@ func ReviewSessions(path string, opts SessionOptions) (SessionReport, error) {
 	}
 	r.UnattributedSpend = costText(&unattributedSpend)
 	r.RowCoverage = coverage.result()
-	return finishSessions(r, states, opts, cap), nil
+	return finishSessionReview(path, r, states, opts, cap, key, digest.Sum(nil))
 }
 
 func sessionLimitError(states map[[32]byte]*sessionState) error {

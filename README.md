@@ -72,6 +72,8 @@ or `session` for another view; add `--format json` for automation.
 [Export guide](examples/litellm-spend/README.md); [compare recorded cache reuse](docs/CACHE.md).
 For a single-period [session-budget review](docs/SESSION_BUDGET.md), add
 `--session-budget-usd 1.00` instead of a two-period grouping.
+Add `--cache-pauses` for an optional [cache-write pause review](docs/CACHE_PAUSES.md)
+with per-row lifetimes, fallback assumptions and missing-count coverage.
 To check for missing spend-log rows, [export the daily counts too](docs/ROW_COVERAGE.md)
 and add `--litellm-daily-spend "$export_dir/daily.csv"`; totals stay as recorded.
 
@@ -169,6 +171,7 @@ Guides: [LiteLLM spend](https://llm-measurement.github.io/litellm-spend.html) | 
 - [Native LiteLLM export](docs/NATIVE_EXPORT.md): setup, credentials and connection contract.
 - [LiteLLM spend exports](examples/litellm-spend/README.md): SQL, periods, groupings and source accounting.
 - [Session-budget review](docs/SESSION_BUDGET.md): single-period recorded totals and cap review.
+- [Cache writes after pauses](docs/CACHE_PAUSES.md): optional single-period write estimates and coverage.
 - [Model-mix what-if](docs/WHAT_IF.md): exact re-pricing at dated, tiered prices, with an output-length sensitivity band.
 - <a id="try-it-in-a-minute"></a><a id="did-one-session-account-for-most-of-the-increase"></a> [Single-application and session examples](docs/WORKFLOWS.md#try-it-in-a-minute).
 - <a id="will-it-work-with-my-traces"></a> [Inspect your traces](docs/INSPECT.md) and [capture recipes](examples/inspect/README.md).

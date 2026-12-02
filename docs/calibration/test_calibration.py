@@ -23,6 +23,7 @@ PUBLIC_FILES = {
     "tasks.csv", "usage.csv", "exclusions.csv", "source-record.json", "calculate.py",
     "reproduce.py", "test_calibration.py", "expected-analysis.sha256", "expected-output.txt",
     "manifest.json", "README.md", "LICENSES.md",
+    "CACHE_PAUSES.md", "cache_pauses.py", "cache_pauses_prices.json", "test_cache_pauses.py",
 }
 
 

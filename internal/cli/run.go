@@ -53,6 +53,7 @@ Usage:
   fleetdiff investigate --before PATH --after PATH --expected PRODUCER[,PRODUCER] [options]
   fleetdiff investigate --litellm-spend FILE [--before-period DATE --after-period DATE] [options]
   fleetdiff investigate --litellm-spend FILE --session-budget-usd USD [--period DATE]
+  fleetdiff investigate --litellm-spend FILE --cache-pauses [--cache-ttl 5m|1h] [--period DATE]
   fleetdiff compare --before PATH --after PATH --expected PRODUCER,PRODUCER [options]
 
 PATH is one canonical summary JSON file or a directory of summary JSON files.
@@ -95,6 +96,8 @@ Options:
   --period PERIOD            Single-period session review: UTC date or RFC3339 start/end
   --session-budget-usd USD    Review observed session totals against a supplied cap
   --session-counter-window DURATION  Compare positive-spend spans with this duration (default 1h)
+  --cache-pauses              Append a single-period cache-write pause review (file exports only)
+  --cache-ttl 5m|1h           Fallback lifetime without a write split; requires --cache-pauses (default 5m)
   --hash-secret-env NAME     Use an existing secret for repeat spend comparisons
   --help                    Show this help
   --version                 Print version, revision, Go toolchain, and platform
@@ -186,6 +189,8 @@ func RunWithExporter(ctx context.Context, args []string, in io.Reader, out, erro
 	period := flags.String("period", "", "")
 	budget := flags.String("session-budget-usd", "", "")
 	counterWindow := flags.Duration("session-counter-window", time.Hour, "")
+	cachePauses := flags.Bool("cache-pauses", false, "")
+	cacheTTL := flags.String("cache-ttl", "5m", "")
 	routingAudit := flags.Bool("routing-audit", false, "")
 	routingBy := flags.String("routing-by", "", "")
 	showLabels := flags.Bool("show-labels", false, "")
@@ -238,6 +243,7 @@ func RunWithExporter(ctx context.Context, args []string, in io.Reader, out, erro
 	emptyDailyOption := false
 	providerSet, emptyProviderOption := false, false
 	routingSet, routingBySet := false, false
+	cacheTTLSet := false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "litellm-db", "keep-export", "database-url-file", "daily", "routing-details", "usage-details", "request-tags":
@@ -255,6 +261,11 @@ func RunWithExporter(ctx context.Context, args []string, in io.Reader, out, erro
 			emptySessionOption = emptySessionOption || f.Value.String() == ""
 		case "session-counter-window":
 			spendMode, windowSet = true, true
+		case "cache-pauses":
+			spendMode = true
+			sessionMode = sessionMode || *cachePauses
+		case "cache-ttl":
+			spendMode, cacheTTLSet = true, true
 		case "group-by":
 			spendMode, groupExplicit = true, true
 		case "agent-source", "agent-tag-prefix", "rank-by", "show-labels", "acknowledge-sensitive-labels":
@@ -269,6 +280,12 @@ func RunWithExporter(ctx context.Context, args []string, in io.Reader, out, erro
 			twoPeriods = true
 		}
 	})
+	if cacheTTLSet && (!*cachePauses || *cacheTTL != "5m" && *cacheTTL != "1h") {
+		return fail(2, "cache-ttl must be 5m or 1h and requires cache-pauses")
+	}
+	if *cachePauses && database.enabled {
+		return fail(2, "cache-pauses requires a local litellm-spend file with predecessor context; database mode is not supported")
+	}
 	if spendMode {
 		agentOpts := spend.Options{GroupBy: *group, AgentSource: *agentSource, AgentTagPrefix: *agentPrefix, RankBy: *rankBy, ScopeAgent: scopeAgent}
 		if err := spend.ValidateAgentOptions(agentOpts); err != nil {
@@ -376,7 +393,7 @@ func RunWithExporter(ctx context.Context, args []string, in io.Reader, out, erro
 			*spendPath, *dailySpendPath = r.SpendPath, r.DailyPath
 		}
 		if sessionMode || windowSet {
-			return runSessionBudget(*spendPath, *period, *budget, *secret, *format, *dailySpendPath, *top, *hashes, *counterWindow, out, errout)
+			return runSessionBudget(*spendPath, *period, *budget, *secret, *format, *dailySpendPath, *top, *hashes, *counterWindow, *cachePauses, *cacheTTL, out, errout)
 		}
 		return runSpend(*spendPath, *format, spend.Options{
 			BeforePeriod: *beforePeriod, AfterPeriod: *afterPeriod, GroupBy: *group,

@@ -3,6 +3,9 @@
 The [calibration page](../WHAT_IF_CALIBRATION.md) reports all direction/workload
 results. This bundle contains scalar measurements and public task identifiers.
 
+The separate [cache-pauses calibration](CACHE_PAUSES.md) checks timestamp-based
+attribution against a block replay and a duration-based clock sensitivity.
+
 ## Reproduction
 
 From the repository root with Python 3.11 or newer, stdlib only:

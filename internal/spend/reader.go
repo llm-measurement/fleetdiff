@@ -91,6 +91,8 @@ func allowedColumn(name string) bool {
 		"total_tokens", "spend", "status", "session_id", "startTime", "endTime", "cache_read_input_tokens",
 		"cache_write_input_tokens", "reasoning_output_tokens", "agent_id", "rejection_kind", "request_tags":
 		return true
+	case "cache_write_5m_input_tokens", "cache_write_1h_input_tokens":
+		return true
 	}
 	return false
 }
@@ -116,7 +118,23 @@ func retainSpendEmpty(name string, routing bool) bool {
 // CSV record bytes include line endings; JSON array record bytes exclude the
 // array delimiters. Field limits apply to decoded text, including ignored fields.
 func Read(path string, visit func(Row) error) error {
+	return readSpend(path, withoutPauseDetails(visit), false)
+}
+
+// ReadCachePauses retains the two scalar TTL projections, never raw metadata.
+func ReadCachePauses(path string, visit func(Row) error) error {
 	return readSpend(path, visit, false)
+}
+
+func withoutPauseDetails(visit func(Row) error) func(Row) error {
+	if visit == nil {
+		return nil
+	}
+	return func(row Row) error {
+		delete(row.Values, "cache_write_5m_input_tokens")
+		delete(row.Values, "cache_write_1h_input_tokens")
+		return visit(row)
+	}
 }
 
 // ReadRouting uses Read's limits and validation while retaining the optional
@@ -125,7 +143,7 @@ func Read(path string, visit func(Row) error) error {
 // are retained as empty strings; absent columns remain absent. Numeric text is
 // preserved without interpretation, including invalid fallback count spellings.
 func ReadRouting(path string, visit func(Row) error) error {
-	return readSpend(path, visit, true)
+	return readSpend(path, withoutPauseDetails(visit), true)
 }
 
 // ReadRoutingRoot validates an export through an already-held directory. It
@@ -148,7 +166,7 @@ func ReadRoutingRoot(root *os.Root, name string, visit func(Row) error) error {
 	if ext != ".csv" && ext != ".json" && ext != ".jsonl" {
 		return errSpendType
 	}
-	return readSpendRoot(root, name, info, ext, visit, true)
+	return readSpendRoot(root, name, info, ext, withoutPauseDetails(visit), true)
 }
 
 func readSpend(path string, visit func(Row) error, routing bool) error {

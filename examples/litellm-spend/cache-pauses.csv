@@ -1,0 +1,8 @@
+request_id,call_type,startTime,endTime,prompt_tokens,completion_tokens,total_tokens,spend,status,session_id,api_key,team_id,agent_id,model,custom_llm_provider,cache_read_input_tokens,cache_write_input_tokens,cache_write_5m_input_tokens,cache_write_1h_input_tokens,rejection_kind
+request-a,acompletion,2026-10-03T12:00:00Z,2026-10-03T12:00:01Z,2000000,10000,2010000,10,success,session-a,key-a,team-a,agent-a,claude-sonnet-5-5,anthropic,0,1000000,600000,400000,
+request-b,acompletion,2026-10-03T12:01:00Z,2026-10-03T12:01:01Z,2000000,10000,2010000,10,success,session-a,key-a,team-a,agent-a,claude-sonnet-5-5,anthropic,0,1000000,600000,400000,
+request-c,acompletion,2026-10-03T12:09:00Z,2026-10-03T12:09:01Z,2000000,10000,2010000,10,success,session-a,key-a,team-a,agent-a,claude-sonnet-5-5,anthropic,0,1000000,600000,400000,
+request-d,acompletion,2026-10-03T13:10:00Z,2026-10-03T13:10:01Z,2000000,10000,2010000,10,success,session-a,key-a,team-a,agent-a,claude-sonnet-5-5,anthropic,0,1000000,600000,400000,
+request-e,acompletion,2026-10-03T13:20:00Z,2026-10-03T13:20:01Z,2000000,10000,2010000,10,success,session-a,key-a,team-a,agent-a,claude-sonnet-5-5,anthropic,0,1000000,,,
+request-f,acompletion,2026-10-03T13:21:00Z,2026-10-03T13:21:01Z,2000000,10000,2010000,10,success,session-a,key-a,team-a,agent-a,claude-sonnet-5-5,anthropic,0,0,0,0,
+request-g,acompletion,2026-10-03T13:22:00Z,2026-10-03T13:22:01Z,2000000,10000,2010000,10,success,session-b,key-a,team-a,agent-a,claude-sonnet-5-5,anthropic,0,,,,
