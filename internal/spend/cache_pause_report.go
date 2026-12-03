@@ -18,7 +18,7 @@ func (r *pauseReview) amount(name string) CachePauseAmount {
 	return CachePauseAmount{EstimatedUSD: "0"}
 }
 
-func (r *pauseReview) finish(ttl string, top int) *CachePauseReport {
+func (r *pauseReview) finish(top int) *CachePauseReport {
 	o := &r.report
 	o.UnpricedModels = uint64(len(r.unpricedModels))
 	o.AfterPauses, o.SessionStart, o.WithinTTL = r.amount("pause"), r.amount("start"), r.amount("within")
@@ -30,7 +30,7 @@ func (r *pauseReview) finish(ttl string, top int) *CachePauseReport {
 		{"1h", []string{"(1h,2h]", "(2h,6h]", "(6h,12h]", ">12h"}},
 	} {
 		for i, label := range class.labels {
-			o.GapClasses = append(o.GapClasses, CachePauseBucket{Name: class.ttl + "/" + label, CachePauseAmount: r.amount("gap/" + class.ttl + "/" + string(rune('0'+i)))})
+			o.GapClasses = append(o.GapClasses, CachePauseBucket{Name: class.ttl + "/" + label, CachePauseAmount: r.amount(pauseGapKey(class.ttl, i))})
 		}
 	}
 	for name := range r.groups {
@@ -45,9 +45,11 @@ func (r *pauseReview) finish(ttl string, top int) *CachePauseReport {
 			o.WriteReportingUnavailable = append(o.WriteReportingUnavailable, b)
 		case "session":
 			o.TopSessions = append(o.TopSessions, b)
+		case "predecessor":
+			o.SkippedPredecessors = append(o.SkippedPredecessors, b)
 		}
 	}
-	for _, list := range [][]CachePauseBucket{o.Providers, o.Coverage, o.WriteReportingUnavailable} {
+	for _, list := range [][]CachePauseBucket{o.Providers, o.Coverage, o.WriteReportingUnavailable, o.SkippedPredecessors} {
 		slices.SortFunc(list, func(a, b CachePauseBucket) int { return strings.Compare(a.Name, b.Name) })
 	}
 	slices.SortFunc(o.TopSessions, func(a, b CachePauseBucket) int {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-	"strings"
 
 	"github.com/llm-measurement/fleetdiff/internal/spend"
 )
@@ -24,6 +23,9 @@ func renderCachePauses(out io.Writer, r spend.CachePauseReport) {
 	fmt.Fprintf(out, "Matched estimate: %s pause writes / %s total. Catalog %s.\n", amounts[0], amounts[1], r.CatalogDate)
 	fmt.Fprintf(out, "Unpriced model/provider pairs: %s.\n", spendNumber(r.UnpricedModels))
 	fmt.Fprintf(out, "TTL source: logged per-row split where present; fallback %s. Split rows: %s; fallback rows: %s; invalid split rows: %s.\n", r.AssumedTTL, spendNumber(r.SplitRows), spendNumber(r.FallbackRows), spendNumber(r.InvalidSplitRows))
+	if r.MostlySingletonSessions {
+		fmt.Fprintln(out, "Most observed sessions contain one call; verify session propagation: docs/CACHE_PAUSES.md#verify-session-propagation.")
+	}
 	renderCachePauseConcentration(out, r)
 	for _, row := range []struct {
 		name   string
@@ -34,6 +36,7 @@ func renderCachePauses(out io.Writer, r spend.CachePauseReport) {
 	renderCachePauseBuckets(out, "After-pause gap classes", r.GapClasses)
 	renderCachePauseBuckets(out, "After-pause providers", r.Providers)
 	renderCachePauseCoverage(out, r.Coverage)
+	renderCachePauseRowCounts(out, "Skipped predecessor rows by scope", r.SkippedPredecessors)
 	renderCachePauseRowCounts(out, "Provider write reporting unknown (missing counts)", r.WriteReportingUnavailable)
 	fmt.Fprintln(out, "Selected model-call denominators")
 	d := r.Denominators
@@ -59,8 +62,7 @@ func renderCachePauseConcentration(out io.Writer, r spend.CachePauseReport) {
 	}
 	short := new(big.Rat)
 	for _, row := range r.GapClasses {
-		name := strings.TrimPrefix(row.Name, "TTL")
-		if name != "5m/(5m,10m]" && name != "5m/(10m,30m]" {
+		if row.Name != "5m/(5m,10m]" && row.Name != "5m/(10m,30m]" {
 			continue
 		}
 		cost, valid := new(big.Rat).SetString(row.EstimatedUSD)

@@ -280,11 +280,8 @@ func RunWithExporter(ctx context.Context, args []string, in io.Reader, out, erro
 			twoPeriods = true
 		}
 	})
-	if cacheTTLSet && (!*cachePauses || *cacheTTL != "5m" && *cacheTTL != "1h") {
-		return fail(2, "cache-ttl must be 5m or 1h and requires cache-pauses")
-	}
-	if *cachePauses && database.enabled {
-		return fail(2, "cache-pauses requires a local litellm-spend file with predecessor context; database mode is not supported")
+	if err := validateCachePauseFlags(*cachePauses, *cacheTTL, cacheTTLSet, database.enabled); err != nil {
+		return fail(2, err.Error())
 	}
 	if spendMode {
 		agentOpts := spend.Options{GroupBy: *group, AgentSource: *agentSource, AgentTagPrefix: *agentPrefix, RankBy: *rankBy, ScopeAgent: scopeAgent}

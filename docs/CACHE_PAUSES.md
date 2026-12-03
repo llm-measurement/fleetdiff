@@ -1,10 +1,16 @@
-# Review Cache Writes After Pauses
+# Cache Writes After Pauses
 
-Append an optional cache-write review to the existing single-period session
-report. It measures recorded cache-write tokens after request-start gaps, with
-catalog estimates and explicit coverage.
+**In an offline calibration, writes after timestamp gaps accounted for 24.1% of
+modeled cost, with 96% cost-weighted precision against a block replay.** The
+[calibration](calibration/CACHE_PAUSES.md) includes the pinned data, exact results,
+and a duration-based sensitivity.
 
-Run this feature from a source checkout:
+fleetdiff adds this review to a single-period session report: write tokens after
+pauses, catalog estimates, provider and session breakdowns, and coverage counts.
+
+## Run The Review
+
+From a source checkout:
 
 ```sh
 go run ./cmd/fleetdiff investigate --litellm-spend spend.csv --cache-pauses
@@ -12,120 +18,155 @@ go run ./cmd/fleetdiff investigate --litellm-spend spend.csv --cache-pauses \
   --period 2026-10-03 --cache-ttl 5m --format json
 ```
 
-`--cache-pauses` selects session mode without requiring a supplied budget. Its
-automatic period follows the [session review](SESSION_BUDGET.md): complete UTC
-days when available, otherwise the labeled observed span. Supply `--period`
-for explicit boundaries. Two-period comparisons, routing reviews, Langfuse and
-database mode are not supported for this view. Use a local LiteLLM export with
-pre-period context. Without the flag, existing reports are unchanged.
+`--cache-pauses` selects session mode; a budget is optional. Automatic period
+selection follows the [session review](SESSION_BUDGET.md): complete UTC days when
+available, otherwise the labeled observed span. `--period` selects explicit
+boundaries. Existing reports keep their default behavior when the flag is absent.
 
-## Export And Lifetimes
+## Include Predecessor Context
 
-Use the [LiteLLM export recipe](../examples/litellm-spend/README.md) with
-`-v cache_pause_details=true` on `export.sql` to include optional scalar
-`cache_write_5m_input_tokens` and `cache_write_1h_input_tokens` columns. The SQL
-option defaults to false and does not change the default export columns.
-Keep the exported file private; it contains identities but not request content.
+Export a wider window than the period being reviewed, starting early enough to
+include the preceding successful call in each session/model/provider chain. Then
+use `--period` to select the report window; earlier rows supply timing context.
+
+Using the [read-only export setup](../examples/litellm-spend/README.md#export-request-level-rows)
+and a configured `litellm_readonly` PostgreSQL service, this example exports
+October 1-3 and reviews October 3:
+
+```sh
+umask 077
+export_dir="$HOME/litellm-pause-export"
+mkdir "$export_dir"
+psql 'service=litellm_readonly' -Xq -v ON_ERROR_STOP=1 \
+  -v start_utc=2026-10-01T00:00:00Z -v end_utc=2026-10-04T00:00:00Z \
+  -v cache_pause_details=true -v csv_file="$export_dir/spend.csv" \
+  -f examples/litellm-spend/export.sql \
+  >"$export_dir/private-psql.out" 2>"$export_dir/private-psql.err"
+go run ./cmd/fleetdiff investigate --litellm-spend "$export_dir/spend.csv" \
+  --cache-pauses --period 2026-10-03
+```
+
+Keep this identity-bearing export and its logs private. The opt-in SQL projection
+adds scalar `cache_write_5m_input_tokens` and `cache_write_1h_input_tokens` columns;
+`cache_pause_details` defaults to false.
+
+## Eligibility And Coverage
+
+A supported model call is timing-eligible when `status` is exactly `success` and
+`rejection_kind` is empty. This rule applies to both pre-period context and
+selected rows. Eligible calls refresh the predecessor time in their chain,
+including successful calls whose missing write details or invalid TTL split
+place their writes in excluded coverage.
+
+The report counts other rows in excluded coverage by category:
+
+| Row category | Coverage handling | Predecessor time |
+|---|---|---|
+| Rejection marker, under any status | Rejected rows | Keep previous |
+| `status=failure`, with any recorded usage | Failed rows; separate failed-write coverage | Keep previous |
+| Missing or unrecognized status | Unknown-status rows | Keep previous |
+| Unsupported call type | Non-model-call rows | Keep previous |
+| Missing session or model identity | Missing-identity category | Separate from identified chains |
+| Missing or invalid write count, invalid write subset | Corresponding write-quality category | Successful identified calls supply timing |
+| Incomplete or inconsistent TTL split | Invalid-split category | Successful identified calls supply timing |
+
+Failed-write coverage retains available write counts separately from the
+pause-attribution cohort. Known usage on failed and unknown-status model calls
+also remains in selected model-call denominators. Missing and invalid counts
+have their own coverage.
+
+Skipped-predecessor coverage counts rows ineligible by status, rejection marker,
+or call type, with `before_period/...` and `selected_period/...` categories.
+Selected-period skips overlap excluded-row coverage; combine these views by
+physical row.
+
+## Lifetimes And Buckets
 
 Valid logged splits determine each write part's lifetime. Both values must be
-present, nonnegative integers, and sum to `cache_write_input_tokens`. An
-incomplete or inconsistent split is excluded and counted, not silently replaced.
-When both split values are missing, `--cache-ttl 5m|1h` supplies a fallback
-(default `5m`); it requires `--cache-pauses`. The report separates split,
-fallback and invalid-split rows. A fallback is an assumption, not a detected
-provider configuration.
+present, nonnegative integers, and sum to `cache_write_input_tokens`. When both
+split values are missing, `--cache-ttl 5m|1h` supplies the fallback, default `5m`.
+A valid all-zero split uses that fallback clock for its zero-write part. The
+report counts logged splits, fallback rows, and invalid splits separately.
 
-A valid all-zero split identifies no positive write lifetime, so its zero-write
-part uses the flag's fallback clock for bucket placement.
+Gaps run from the previous eligible request start to the current start within
+each session/model/provider chain. A gap strictly greater than a write part's
+TTL goes into after-pauses; equality stays within TTL. The first observed
+eligible request enters session-start activity. Exact timestamp ties preserve
+export order; the SQL recipe orders ties by request ID.
 
-Rows are ordered by request start within each session/model/provider chain,
-using file history before the selected period when present. A gap strictly
-greater than a write part's TTL is classified as after a pause; equality stays
-within TTL. The first observed request is session-start activity, not a pause.
-No predecessor in this file does not establish that none existed elsewhere.
-Exact timestamp ties preserve export order (the SQL recipe orders ties by request
-ID); this is deterministic, not a reconstruction of unknown causal order.
-
-Exact review is bounded to 1,000,000 selected rows and 1,000,000 distinct
-pre-period session/model/provider predecessor groups, in addition to the
-[session review's limits](SESSION_BUDGET.md). Exceeding a bound returns an error;
-select a shorter period with the needed predecessor context. No rows or groups
-are silently sampled or evicted.
-
-The eight gap classes cover `(TTL,2*TTL]`, `(2*TTL,6*TTL]`, `(6*TTL,12*TTL]` and
-`>12*TTL` separately for five-minute and one-hour write parts. A mixed row may
-contribute to both lifetimes, or to a pause for one part and within-TTL activity
-for the other. Write-bucket row counts therefore count row/TTL parts; do not sum
-them as unique requests. Selected-row and matched-estimate counts remain unique
-request-row counts.
+The eight gap classes cover `(TTL,2*TTL]`, `(2*TTL,6*TTL]`, `(6*TTL,12*TTL]`, and
+`>12*TTL` separately for five-minute and one-hour write parts. Amount counts refer
+to row/TTL parts: one mixed row can contribute to both lifetimes or to different
+pause categories. Selected-row and matched-estimate counts count each physical
+request once.
 
 ## Read The Denominators
 
-The leading percentage is pause-write catalog cost divided by total catalog
-cost on the **same complete, catalog-priced rows**, with that sample count
-printed. It is not a percentage of recorded spend. The report retains selected
-model-call rows, known input/write tokens, missing and invalid counts, and
-recorded spend separately. A zero or unavailable matched denominator does not
-produce a fabricated zero percent.
+The leading percentage divides pause-write catalog cost by total catalog cost
+on the **same complete, eligible, catalog-priced rows**, with their count printed.
+Selected model-call denominators retain physical rows, known input/write tokens,
+missing and invalid counts, and recorded spend as separate quantities.
 
-Session-start, within-TTL and pause buckets show write tokens, priced write
-subtotals and unpriced coverage. Provider and top-session lists describe pause
-writes, not all spending. `--top` limits lists, not the full-scope denominators.
-Unknown catalog models or unsupported pricing tiers remain unpriced. Estimates
-use the bundled catalog and do not replace source-recorded charges.
-
-Missing write counts stay unknown. The provider write-reporting-unknown section
-groups those missing rows by a fixed public provider label; it is not a roster
-of APIs that cannot report writes. Do not infer capability or zero writes from
-NULL. Stored zeros are counted separately because an adapter may normalize an
-omitted provider count to zero. No provider-wide no-write capability is inferred
-without explicit source evidence, and this feature adds no capability schema.
+Session-start, within-TTL, and after-pause buckets show write tokens, priced
+subtotals, and unpriced coverage. Provider and top-session lists rank pause
+writes. `--top` controls list length while denominators cover the full selection.
+A zero or unavailable matched denominator displays an unavailable share.
 
 ## Verify Session Propagation
 
 For the pinned LiteLLM 1.104.0 proxy,
 [header selection](https://github.com/BerriAI/litellm/blob/79645770fedc7ec2627e6468d31062f20f82aecc/litellm/proxy/litellm_pre_call_utils.py#L739-L766)
-is case-insensitive and has this precedence:
+is case-insensitive and follows this precedence:
 
 1. `x-litellm-trace-id`.
 2. `x-litellm-session-id`.
 3. The first matching `x-<vendor>-session-id`, including
-   `x-claude-code-session-id`; its value must match `[a-zA-Z0-9_-]{8,}`.
+   `x-claude-code-session-id`, with a value matching `[a-zA-Z0-9_-]{8,}`.
 4. Unprefixed `session-id` or `thread-id` for Codex callers only.
 5. `x-session-id`, with the generic session-value rules.
 
-The proxy consumes the Claude Code header; this does not establish that a
-particular client sends it or that every intermediary preserves it. A competing
-trace header can take priority. The
-[Anthropic metadata fallback](https://github.com/BerriAI/litellm/blob/79645770fedc7ec2627e6468d31062f20f82aecc/litellm/proxy/litellm_pre_call_utils.py#L769-L790)
-also recognizes an object-shaped `metadata.user_id.session_id` or a valid final
-`_session_` suffix in string `metadata.user_id`; it does not JSON-decode a
-JSON-looking string. These are proxy handling rules, not a recommendation to
-send object-shaped metadata directly to a provider.
+The [Anthropic metadata fallback](https://github.com/BerriAI/litellm/blob/79645770fedc7ec2627e6468d31062f20f82aecc/litellm/proxy/litellm_pre_call_utils.py#L769-L790)
+recognizes object-shaped `metadata.user_id.session_id` or a valid final
+`_session_` suffix in string `metadata.user_id`.
 
-Check two turns through the actual client and proxy route, using distinct
-request IDs in the same intended conversation. After the spend-log flush,
-inspect the private export and confirm that both rows have the same intended
-`session_id`, rather than their individual trace/request IDs. Also confirm that
-an independent conversation does not share that ID. Inspect header preservation,
-`request_correlation_in_logs` and `missing_session_id` settings if this fails.
-The pinned
-[SpendLogs fallback](https://github.com/BerriAI/litellm/blob/79645770fedc7ec2627e6468d31062f20f82aecc/litellm/proxy/spend_tracking/spend_tracking_utils.py#L878-L900)
-can use a trace ID or a new UUID when session omission is not enabled, so nonempty
-column coverage alone is not this check.
+Check two turns through the actual client and proxy route, with distinct request
+IDs in one intended conversation. After the spend-log flush, confirm in the
+private export that both rows carry the same intended `session_id` and that an
+independent conversation carries a different ID. If needed, inspect header
+preservation, `request_correlation_in_logs`, and `missing_session_id` settings.
 
 ## Limits
 
-Catalog estimates are not recorded charges. In the selected
-[offline calibration](calibration/CACHE_PAUSES.md), modeled block-rebuild cost was
-26.4% of total and the timestamp proxy attributed 24.1%, with cost-weighted
-precision of 96.2% and recall of 87.7% against that block replay; these are not
-workload forecasts or enforcement results. Request-start silence does not establish
-prefix identity, cache expiry, avoidable charges or a causal benefit from changing TTL. Bedrock
-rows retain this request-start anchor; a response-end anchor is not qualified
-against Bedrock cache semantics here. Missing predecessors and generated or
-shared session IDs can distort attribution; incomplete usage and unknown prices
-remain explicit coverage gaps, not inferred zeros or provider capabilities.
+- **Scope and size.** This view accepts local LiteLLM exports for one period;
+  routing reviews, two-period comparisons, Langfuse, and database mode are
+  unsupported. Review is bounded to 1,000,000 selected rows and 1,000,000 distinct
+  pre-period predecessor groups, alongside the [session limits](SESSION_BUDGET.md).
+  Exceeding a bound returns an error; shorten the window while retaining context.
+- **Interpretation.** Catalog estimates are separate from recorded charges.
+  Calibration precision is cost-weighted on a selected corpus, not per-request
+  accuracy or a workload forecast. Timestamp silence establishes neither prefix
+  identity nor observed cache expiry, and does not establish a causal benefit
+  from changing TTL. Bedrock uses the same clock; response-end semantics remain
+  unqualified here. Equal timestamps provide no observed causal order.
+- **TTL changes.** The fallback is an operator assumption. A previously warm
+  five-minute prefix rewritten with a one-hour marker after a ten-minute gap is
+  a rebuild, yet this rule classifies the new one-hour write as within TTL.
+- **Conservative eligibility.** A zero-usage rate-limit or overload failure can
+  occur before prefill; keeping its predecessor unchanged prevents it from
+  hiding a pause before a retry. A failed call with positive usage may have
+  touched the cache, but this review keeps those writes in failed-row coverage.
+  Missing or unknown status remains unknown rather than inferred success.
+- **Coverage.** Missing writes stay unknown. Stored zeros can be adapter-filled;
+  provider reporting-unknown counts describe missing fields, not provider
+  capability. Unknown exact catalog IDs and unsupported price tiers remain
+  unpriced. An incomplete export may omit earlier activity, so session-start
+  means first observed eligible activity in this file.
+- **Session identity.** Generated per-request IDs can hide pauses; shared IDs can
+  combine conversations. The pinned [SpendLogs fallback](https://github.com/BerriAI/litellm/blob/79645770fedc7ec2627e6468d31062f20f82aecc/litellm/proxy/spend_tracking/spend_tracking_utils.py#L878-L900)
+  can use a trace ID or a new UUID. Header precedence describes proxy handling;
+  clients and intermediaries need the end-to-end check above. Metadata handling
+  does not JSON-decode JSON-looking strings and does not authorize sending
+  object-shaped metadata to a provider.
 
 ## Synthetic Example
 
@@ -134,7 +175,6 @@ sh examples/cache-pauses.sh
 sh examples/cache-pauses.sh --json
 ```
 
-The fixture contains mixed logged lifetimes, fallback-only writes, a stored
-zero and missing-count coverage. Token counts and recorded spend are scaled
-uniformly to make dollar amounts readable. It is synthetic, not an observed
-workload.
+The fixture combines mixed logged lifetimes, fallback-only writes, stored zeros,
+and missing-count coverage. Tokens and recorded spend are scaled uniformly for
+readable dollar amounts.

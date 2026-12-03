@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func pauseParts(x pauseRow, fallback string) []pauseRow {
+func (r *pauseReview) parts(x pauseRow, fallback string) []pauseRow {
 	if !x.split {
 		x.ttl = fallback
 		return []pauseRow{x}
@@ -23,7 +23,8 @@ func pauseParts(x pauseRow, fallback string) []pauseRow {
 		}
 		part := x
 		part.ttl, part.write = c.ttl, c.tokens
-		part.price, part.priced = x.price.ForPrompt(x.input, c.ttl)
+		part.price = r.quote(x.catalog, x.input, c.ttl)
+		part.priced = part.price != nil
 		parts = append(parts, part)
 	}
 	if len(parts) == 0 {
@@ -45,9 +46,10 @@ func pauseKind(start, previous time.Time, ttl time.Duration) string {
 
 func (r *pauseReview) classifyParts(x pauseRow, previous time.Time, states map[[32]byte]*sessionState) error {
 	var writeCost, pauseCost big.Rat
-	parts := pauseParts(x, r.report.AssumedTTL)
+	parts := r.parts(x, r.report.AssumedTTL)
 	complete := x.usageOK
 	for _, part := range parts {
+		// The review entry point validates fallback TTLs; split TTLs are fixed.
 		duration, _ := time.ParseDuration(part.ttl)
 		kind := pauseKind(part.start, previous, duration)
 		if err := r.add(kind, part); err != nil {

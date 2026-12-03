@@ -156,10 +156,10 @@ func TestCachePauseRendererMatchedDenominatorAndMixedTTLs(t *testing.T) {
 		MatchedEstimate:           spend.CachePauseEstimate{Rows: 2, SharePercent: &share, TotalUSD: "10", PauseWriteUSD: "2.75"},
 		Denominators:              spend.CachePauseDenominators{Rows: 9, WriteTokens: 100, MissingWriteRows: 4, MissingSpendRows: 2, StoredZeroWriteRows: 1},
 		WriteReportingUnavailable: []spend.CachePauseBucket{{Name: "anthropic", CachePauseAmount: spend.CachePauseAmount{Rows: 4, EstimatedUSD: "0"}}},
-		GapClasses:                []spend.CachePauseBucket{{Name: "TTL5m/(5m,10m]"}, {Name: "TTL1h/(1h,2h]"}}}
+		GapClasses:                []spend.CachePauseBucket{{Name: "5m/(5m,10m]"}, {Name: "1h/(1h,2h]"}}}
 	var out bytes.Buffer
 	renderCachePauses(&out, r)
-	for _, text := range []string{"27.5% of estimated cost on 2 complete catalog-priced rows went to cache writes after pauses", "2 of 9", "TTL5m/", "TTL1h/", "Split rows: 3; fallback rows: 2; invalid split rows: 1", "Recorded spend total: unavailable", "anthropic: rows: 4", "Stored zero-write rows: 1"} {
+	for _, text := range []string{"27.5% of estimated cost on 2 complete catalog-priced rows went to cache writes after pauses", "2 of 9", "5m/", "1h/", "Split rows: 3; fallback rows: 2; invalid split rows: 1", "Recorded spend total: unavailable", "anthropic: rows: 4", "Stored zero-write rows: 1"} {
 		if !strings.Contains(out.String(), text) {
 			t.Fatal("missing denominator/TTL distinction", text)
 		}
@@ -201,7 +201,7 @@ func TestCachePauseConcentrationUsesPricedFiveMinutePartsOnly(t *testing.T) {
 				"1h": {"(1h,2h]", "(2h,6h]", "(6h,12h]", ">12h"},
 			} {
 				for i, span := range spans {
-					name, cost := "TTL"+ttl+"/"+span, "0"
+					name, cost := ttl+"/"+span, "0"
 					if ttl == "5m" && (span == "(5m,10m]" || span == "(10m,30m]") {
 						cost = tc.short
 					}
@@ -217,6 +217,84 @@ func TestCachePauseConcentrationUsesPricedFiveMinutePartsOnly(t *testing.T) {
 				t.Fatal("wrong short-gap concentration", out.String())
 			}
 		})
+	}
+}
+
+func TestCachePauseFlagValidation(t *testing.T) {
+	const ttlError = "cache-ttl must be 5m or 1h and requires cache-pauses"
+	const databaseError = "cache-pauses requires a local litellm-spend file with predecessor context; database mode is not supported"
+	for _, tc := range []struct {
+		name             string
+		enabled          bool
+		ttl              string
+		ttlSet, database bool
+		want             string
+	}{
+		{"default_off", false, "5m", false, false, ""},
+		{"default_on", true, "5m", false, false, ""},
+		{"explicit_5m", true, "5m", true, false, ""},
+		{"explicit_1h", true, "1h", true, false, ""},
+		{"ttl_without_flag", false, "5m", true, false, ttlError},
+		{"ttl_without_flag_1h", false, "1h", true, false, ttlError},
+		{"empty_ttl", true, "", true, false, ttlError},
+		{"invalid_ttl", true, "PRIVATE_TTL", true, false, ttlError},
+		{"database_disabled_view", false, "5m", false, true, ""},
+		{"database_default", true, "5m", false, true, databaseError},
+		{"database_explicit", true, "1h", true, true, databaseError},
+		{"ttl_error_first", true, "PRIVATE_TTL", true, true, ttlError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCachePauseFlags(tc.enabled, tc.ttl, tc.ttlSet, tc.database)
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tc.want {
+				t.Fatalf("got %q; want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCachePauseSingletonWarning(t *testing.T) {
+	const warning = "Most observed sessions contain one call; verify session propagation: docs/CACHE_PAUSES.md#verify-session-propagation.\n"
+	r := spend.CachePauseReport{MatchedEstimate: spend.CachePauseEstimate{TotalUSD: "0", PauseWriteUSD: "0"}}
+	var ordinary, singleton bytes.Buffer
+	renderCachePauses(&ordinary, r)
+	r.MostlySingletonSessions = true
+	renderCachePauses(&singleton, r)
+	if strings.Contains(ordinary.String(), "#verify-session-propagation") || strings.Count(singleton.String(), warning) != 1 {
+		t.Fatal("singleton warning must appear exactly once and only when requested")
+	}
+	if strings.Replace(singleton.String(), warning, "", 1) != ordinary.String() {
+		t.Fatal("singleton warning changed the rest of the optional view")
+	}
+}
+
+func TestCachePauseSkippedPredecessorsByScope(t *testing.T) {
+	r := spend.CachePauseReport{MatchedEstimate: spend.CachePauseEstimate{TotalUSD: "0", PauseWriteUSD: "0"}}
+	for _, scope := range []string{"selected_period", "before_period"} {
+		for _, reason := range []string{"failed_call", "unknown_status", "rejected_call", "non_model_call"} {
+			r.SkippedPredecessors = append(r.SkippedPredecessors, spend.CachePauseBucket{
+				Name: scope + "/" + reason, CachePauseAmount: spend.CachePauseAmount{Rows: 2},
+			})
+		}
+	}
+	var out bytes.Buffer
+	renderCachePauses(&out, r)
+	if strings.Count(out.String(), "Skipped predecessor rows by scope\n") != 1 {
+		t.Fatal("scoped skipped-predecessor section missing or duplicated")
+	}
+	for _, row := range r.SkippedPredecessors {
+		if strings.Count(out.String(), row.Name+": rows: 2.\n") != 1 {
+			t.Fatal("skipped-predecessor count missing or merged across scopes", row.Name)
+		}
+	}
+	r.SkippedPredecessors = nil
+	out.Reset()
+	renderCachePauses(&out, r)
+	if !strings.Contains(out.String(), "Skipped predecessor rows by scope\n  None recorded.\n") {
+		t.Fatal("empty skipped-predecessor section omitted")
 	}
 }
 

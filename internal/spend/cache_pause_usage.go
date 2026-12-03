@@ -44,13 +44,17 @@ func (r *pauseReview) observe(row Row, x *pauseRow) error {
 		}
 	}
 	x.exclusion = pauseExclusion(v, x)
+	if x.exclusion == "" && x.predecessor != pauseProcessed {
+		x.exclusion = x.predecessor.label()
+	}
 	if x.exclusion == "" {
 		x.exclusion = r.splitUsage(v, x)
 	}
 	x.usageOK = pauseUsageComplete(v, x)
 	if input, ok := pauseNumber(v["prompt_tokens"]); ok && x.exclusion == "" {
-		model := r.prices[reprice.PublicModelID(v["model"], v["custom_llm_provider"])]
-		x.price, x.priced = model.ForPrompt(input, r.report.AssumedTTL)
+		x.catalog = r.prices[reprice.PublicModelID(v["model"], v["custom_llm_provider"])]
+		x.price = r.quote(x.catalog, input, r.report.AssumedTTL)
+		x.priced = x.price != nil
 	}
 	return nil
 }

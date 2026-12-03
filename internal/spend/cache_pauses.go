@@ -31,6 +31,7 @@ func finishSessionReview(path string, r SessionReport, states map[[32]byte]*sess
 	if err != nil {
 		return SessionReport{}, err
 	}
+	r.CachePauses.MostlySingletonSessions = r.Sessions > 0 && r.Singletons*2 > r.Sessions
 	return r, nil
 }
 
@@ -89,20 +90,23 @@ type CachePauseReport struct {
 	WriteReportingUnavailable []CachePauseBucket     `json:"write_reporting_unavailable_by_provider"`
 	TopSessions               []CachePauseBucket     `json:"top_sessions_by_pause_write_tokens"`
 	MatchedEstimate           CachePauseEstimate     `json:"matched_estimate"`
+	SkippedPredecessors       []CachePauseBucket     `json:"skipped_predecessor_rows"`
+	MostlySingletonSessions   bool                   `json:"mostly_singleton_sessions"`
 }
 
 type pauseRow struct {
 	group, session, model      [32]byte
 	order                      int
-	start, end                 time.Time
+	start                      time.Time
 	write, input, read, output uint64
 	writeOK, usageOK           bool
 	split                      bool
+	priced                     bool
+	predecessor                pausePredecessorState
 	write5m, write1h           uint64
 	ttl                        string
 	provider, exclusion        string
-	price                      reprice.Price
-	priced                     bool
+	catalog, price             *reprice.Price
 }
 
 type pauseAmount struct {
@@ -111,13 +115,15 @@ type pauseAmount struct {
 }
 
 type pauseReview struct {
-	report                  CachePauseReport
-	rows                    []pauseRow
-	before                  map[[32]byte]time.Time
-	prices                  map[string]reprice.Price
-	spend, total, pauseCost big.Rat
-	groups                  map[string]*pauseAmount
-	unpricedModels          map[[32]byte]struct{}
+	report                    CachePauseReport
+	rows                      []pauseRow
+	before                    map[[32]byte]time.Time
+	prices                    map[string]*reprice.Price
+	quotes                    map[pausePriceKey]*reprice.Price
+	spend, total, pauseCost   big.Rat
+	groups                    map[string]*pauseAmount
+	unpricedModels            map[[32]byte]struct{}
+	maxRows, maxContextGroups int
 }
 
 func newPauseReview(ttl string) (*pauseReview, error) {
@@ -125,10 +131,10 @@ func newPauseReview(ttl string) (*pauseReview, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &pauseReview{before: make(map[[32]byte]time.Time), prices: make(map[string]reprice.Price), groups: make(map[string]*pauseAmount), unpricedModels: make(map[[32]byte]struct{})}
+	r := &pauseReview{before: make(map[[32]byte]time.Time), prices: make(map[string]*reprice.Price), quotes: make(map[pausePriceKey]*reprice.Price), groups: make(map[string]*pauseAmount), unpricedModels: make(map[[32]byte]struct{}), maxRows: MaxCachePauseRows, maxContextGroups: MaxCachePauseRows}
 	r.report = CachePauseReport{Schema: "fleetdiff.cache-pauses.v1", AssumedTTL: ttl, ClockAnchor: "request-start to previous request-start", CatalogDate: p.Date}
-	for _, model := range p.Models {
-		r.prices[model.ID] = model
+	for i := range p.Models {
+		r.prices[p.Models[i].ID] = &p.Models[i]
 	}
 	return r, nil
 }
@@ -182,7 +188,7 @@ func reviewCachePauseSource(read func(func(Row) error) error, p Period, ttl stri
 	if err := r.classify(states); err != nil {
 		return nil, err
 	}
-	return r.finish(ttl, top), nil
+	return r.finish(top), nil
 }
 
 func (r *pauseReview) collect(row Row, p Period, key []byte) error {
@@ -191,29 +197,34 @@ func (r *pauseReview) collect(row Row, p Period, key []byte) error {
 	if err != nil || !t.Before(p.End) {
 		return err
 	}
-	x := pauseRow{start: t, provider: pauseProvider(v["custom_llm_provider"])}
+	x := pauseRow{start: t, provider: pauseProvider(v["custom_llm_provider"]), predecessor: pausePredecessor(v)}
+	// JSON marshaling slices of strings has no unsupported value or error path.
 	parts, _ := json.Marshal([]string{v["session_id"], v["model"], v["custom_llm_provider"]})
 	x.group = requestDigest(key, "cache-pause/group\x00"+string(parts))
+	// This has the same infallible strings-only shape as the group identity.
 	modelParts, _ := json.Marshal([]string{v["model"], v["custom_llm_provider"]})
 	x.model = requestDigest(key, "cache-pause/model\x00"+string(modelParts))
 	x.session = requestDigest(key, "session-budget/session\x00"+v["session_id"])
 	x.order = row.Number
 	if t.Before(p.Start) {
-		if v["session_id"] == "" || operation(v["call_type"]) == "" || v["rejection_kind"] != "" {
+		if x.predecessor != pauseProcessed {
+			x.write, x.writeOK = pauseNumber(v["cache_write_input_tokens"])
+			return r.add("predecessor/before_period/"+x.predecessor.label(), x)
+		}
+		if v["session_id"] == "" || v["model"] == "" {
 			return nil
 		}
-		if _, exists := r.before[x.group]; !exists && len(r.before) >= MaxCachePauseRows {
-			return errors.New("cache-pause context exceeds 1,000,000 groups; export a shorter period with predecessors")
+		if _, exists := r.before[x.group]; !exists && len(r.before) >= r.maxContextGroups {
+			return fmt.Errorf("cache-pause context exceeds %d groups; export a shorter period with predecessors", r.maxContextGroups)
 		}
 		if t.After(r.before[x.group]) {
 			r.before[x.group] = t
 		}
 		return nil
 	}
-	if len(r.rows) >= MaxCachePauseRows {
-		return errors.New("cache-pause review exceeds 1,000,000 selected rows; select a shorter period")
+	if len(r.rows) >= r.maxRows {
+		return fmt.Errorf("cache-pause review exceeds %d selected rows; select a shorter period", r.maxRows)
 	}
-	x.end, _ = timestamp(v["endTime"])
 	if err := r.observe(row, &x); err != nil {
 		return err
 	}
@@ -234,14 +245,12 @@ func (r *pauseReview) classify(states map[[32]byte]*sessionState) error {
 		return a.order - b.order
 	})
 	for _, x := range r.rows {
-		if x.exclusion == "non_model_call" {
-			if err := r.add("excluded/"+x.exclusion, x); err != nil {
-				return err
-			}
-			continue
-		}
 		previous := r.before[x.group]
-		r.before[x.group] = x.start
+		if x.predecessor == pauseProcessed {
+			r.before[x.group] = x.start
+		} else if err := r.add("predecessor/selected_period/"+x.predecessor.label(), x); err != nil {
+			return err
+		}
 		if x.exclusion != "" {
 			if err := r.add("excluded/"+x.exclusion, x); err != nil {
 				return err
@@ -263,7 +272,7 @@ func (r *pauseReview) addPauseGroups(x pauseRow, gap, ttl time.Duration, states 
 			break
 		}
 	}
-	for _, name := range []string{fmt.Sprintf("gap/%s/%d", x.ttl, index), "provider/" + x.provider} {
+	for _, name := range []string{pauseGapKey(x.ttl, index), "provider/" + x.provider} {
 		if err := r.add(name, x); err != nil {
 			return err
 		}
@@ -272,4 +281,8 @@ func (r *pauseReview) addPauseGroups(x pauseRow, gap, ttl time.Duration, states 
 		return r.add("session/"+s.Alias, x)
 	}
 	return nil
+}
+
+func pauseGapKey(ttl string, index int) string {
+	return fmt.Sprintf("gap/%s/%d", ttl, index)
 }
