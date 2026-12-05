@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"strings"
 
 	"github.com/llm-measurement/fleetdiff/internal/spend"
 )
@@ -23,6 +24,7 @@ func renderCachePauses(out io.Writer, r spend.CachePauseReport) {
 	fmt.Fprintf(out, "Matched estimate: %s pause writes / %s total. Catalog %s.\n", amounts[0], amounts[1], r.CatalogDate)
 	fmt.Fprintf(out, "Unpriced model/provider pairs: %s.\n", spendNumber(r.UnpricedModels))
 	fmt.Fprintf(out, "TTL source: logged per-row split where present; fallback %s. Split rows: %s; fallback rows: %s; invalid split rows: %s.\n", r.AssumedTTL, spendNumber(r.SplitRows), spendNumber(r.FallbackRows), spendNumber(r.InvalidSplitRows))
+	renderCachePauseTimingAvailability(out, r)
 	if r.MostlySingletonSessions {
 		fmt.Fprintln(out, "Most observed sessions contain one call; verify session propagation: docs/CACHE_PAUSES.md#verify-session-propagation.")
 	}
@@ -53,6 +55,21 @@ func renderCachePauses(out io.Writer, r spend.CachePauseReport) {
 	renderCachePauseBuckets(out, "Top sessions by after-pause write tokens", r.TopSessions)
 	fmt.Fprintln(out, "Write buckets count row/TTL parts; a split row can appear in both lifetimes. Matched-estimate and selected-row counts count each request once.")
 	fmt.Fprintln(out, "Limits: catalog estimates are not recorded charges; write subtotals exclude unpriced parts. Request-start gaps within session/model/provider chains do not prove cache expiry or repeated prefixes. Missing writes are unknown, stored zeros may be adapter-normalized, and incomplete history or generated session IDs limit attribution. See docs/CACHE_PAUSES.md.")
+}
+
+func renderCachePauseTimingAvailability(out io.Writer, r spend.CachePauseReport) {
+	if r.SplitRows > 0 || r.FallbackRows > 0 {
+		return
+	}
+	if len(r.Coverage) == 0 {
+		fmt.Fprintln(out, "Timing attribution unavailable: no rows in the selected period.")
+		return
+	}
+	reasons := make([]string, 0, len(r.Coverage))
+	for _, row := range r.Coverage {
+		reasons = append(reasons, fmt.Sprintf("%s: %s", row.Name, spendNumber(row.Rows)))
+	}
+	fmt.Fprintf(out, "Timing attribution unavailable: all selected rows were excluded (%s).\n", strings.Join(reasons, "; "))
 }
 
 func renderCachePauseConcentration(out io.Writer, r spend.CachePauseReport) {

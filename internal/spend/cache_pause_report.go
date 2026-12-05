@@ -20,6 +20,11 @@ func (r *pauseReview) amount(name string) CachePauseAmount {
 
 func (r *pauseReview) finish(top int) *CachePauseReport {
 	o := &r.report
+	o.Providers = []CachePauseBucket{}
+	o.Coverage = []CachePauseBucket{}
+	o.WriteReportingUnavailable = []CachePauseBucket{}
+	o.SkippedPredecessors = []CachePauseBucket{}
+	o.TopSessions = []CachePauseBucket{}
 	o.UnpricedModels = uint64(len(r.unpricedModels))
 	o.AfterPauses, o.SessionStart, o.WithinTTL = r.amount("pause"), r.amount("start"), r.amount("within")
 	for _, class := range []struct {
