@@ -53,8 +53,8 @@ func TestWorkflowGoToolchainPins(t *testing.T) {
 	if !version.IsValid("go"+pin) || strings.Count(pin, ".") != 2 {
 		t.Fatalf("release build must declare a literal Go patch version, got %q", pin)
 	}
-	if pin != "1.26.11" {
-		t.Fatalf("release build Go pin = %q, want 1.26.11", pin)
+	if pin != "1.26.12" {
+		t.Fatalf("release build Go pin = %q, want 1.26.12", pin)
 	}
 
 	for _, target := range []struct{ file, job, pin string }{

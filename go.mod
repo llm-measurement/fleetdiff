@@ -1,6 +1,6 @@
 module github.com/llm-measurement/fleetdiff
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/jackc/pgx/v5 v5.12.0
