@@ -60,7 +60,7 @@ func TestWorkflowGoToolchainPins(t *testing.T) {
 	for _, target := range []struct{ file, job, pin string }{
 		{"ci.yml", "test", pin},
 		{"security.yml", "scan", pin},
-		{"security.yml", "fuzz", "1.27.4"},
+		{"security.yml", "fuzz", "1.27.5"},
 		{"codeql.yml", "analyze", pin},
 		{"release.yml", "build", pin},
 		{"release.yml", "verify", pin},
@@ -191,8 +191,8 @@ func TestWorkflowSecurityTimedFuzz(t *testing.T) {
 	}
 	if len(job.Steps) < 2 || !strings.HasPrefix(job.Steps[0].Uses, "actions/checkout@") ||
 		job.Steps[0].With["persist-credentials"] != "false" ||
-		!strings.HasPrefix(job.Steps[1].Uses, "actions/setup-go@") || job.Steps[1].With["go-version"] != "1.27.4" {
-		t.Fatal("fuzz job must check out without persisted credentials, then set up exact Go 1.27.4")
+		!strings.HasPrefix(job.Steps[1].Uses, "actions/setup-go@") || job.Steps[1].With["go-version"] != "1.27.5" {
+		t.Fatal("fuzz job must check out without persisted credentials, then set up exact Go 1.27.5")
 	}
 	toolchain, toolchainIndex := testWorkflowStepByID(t, job, "toolchain")
 	if toolchainIndex != 2 || toolchain.Uses != "" || strings.TrimSpace(toolchain.Run) != "go version" {
