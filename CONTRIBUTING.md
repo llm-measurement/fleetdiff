@@ -45,6 +45,20 @@ The trusted checks use read-only GitHub API data and the base branch's workflow;
 they never check out or execute pull-request code. Their regression suite runs
 separately as `trusted-api-tests` on the pull request.
 
+### Maintainer squash messages
+
+The squash commit needs its own correctly formatted sign-off. When supplying a
+custom merge message with the GitHub CLI, use `--body-file` with a real blank
+line before the author-matched `Signed-off-by` trailer. A literal `\n` inside a
+quoted shell argument is not a newline and is not a valid trailer separator.
+
+After merging, verify GitHub's **Verified** signature and inspect the parsed
+trailers before treating the merge record as complete:
+
+```sh
+git show -s --format=%B MERGED_SHA | git interpret-trailers --parse
+```
+
 ### Set up SSH signing
 
 Use Git 2.34 or later. Use an existing signing key or create one with a passphrase;
