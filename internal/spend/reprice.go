@@ -21,17 +21,23 @@ import (
 // on error: duplicate detection and input validation can finish after visits.
 // Visitor errors are returned unchanged and must be safe for display.
 func ReadReprice(path, period string, visit func(reprice.Record) error) (reprice.Source, error) {
-	return readReprice(path, period, visit, false)
+	return readReprice(path, period, visit, false, false)
 }
 
 // ReadRoutingReprice retains routing identities and reports source attribution
 // before exclusions. Model plus deployment attests gateway selection, not an
 // independently confirmed provider response. Legacy ReadReprice is unchanged.
 func ReadRoutingReprice(path, period string, visit func(reprice.Record) error) (reprice.Source, error) {
-	return readReprice(path, period, visit, true)
+	return readReprice(path, period, visit, true, false)
 }
 
-func readReprice(path, period string, visit func(reprice.Record) error, routing bool) (reprice.Source, error) {
+// ReadGatewayReprice prices recorded response models without inventing a
+// deployment identity or substituting the selected/requested model.
+func ReadGatewayReprice(path, period string, visit func(reprice.Record) error, routing bool) (reprice.Source, error) {
+	return readReprice(path, period, visit, routing, true)
+}
+
+func readReprice(path, period string, visit func(reprice.Record) error, routing, responseModel bool) (reprice.Source, error) {
 	if visit == nil {
 		return reprice.Source{}, errors.New("repricing visitor is required")
 	}
@@ -49,11 +55,17 @@ func readReprice(path, period string, visit func(reprice.Record) error, routing 
 	}
 	defer clear(key)
 	source := reprice.Source{Kind: "litellm-spend", Start: p.Start, End: p.End, Gaps: []string{}}
+	if responseModel {
+		source.Kind = "agentgateway-spend"
+	}
 	read := Read
 	var callTypes map[string]*reprice.AttributionFields
 	if routing {
 		read = ReadRouting
 		source.Attribution = &reprice.AttributionCoverage{IdentityBasis: "gateway-selected model+deployment; not provider-response confirmation"}
+		if responseModel {
+			source.Attribution.IdentityBasis = "gateway-recorded response model; deployment unavailable; not independent provider confirmation"
+		}
 		callTypes = map[string]*reprice.AttributionFields{}
 	}
 	var seen requestDigests
@@ -82,6 +94,9 @@ func readReprice(path, period string, visit func(reprice.Record) error, routing 
 			modelKnown := routingModelState(row, "model") == routingKnown
 			deploymentKnown := routingModelState(row, "model_id") == routingKnown
 			r.ServedIdentityKnown = RoutingSelectedModelKnown(row)
+			if responseModel {
+				r.ServedIdentityKnown = modelKnown
+			}
 			callType := row.Values["call_type"]
 			if operation(callType) == "" && callType != "pass_through_endpoint" {
 				callType = "unknown"

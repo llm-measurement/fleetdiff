@@ -22,17 +22,28 @@ var errLimit = exportdata.ErrLimit
 var errInterrupted = exportdata.ErrInterrupted
 
 func Export(parent context.Context, o exportdata.Options) (result exportdata.Result, err error) {
+	defer func() { err = exportdata.SourceError(o.Source, err) }()
+	profile, err := profileFor(o.Source)
+	if err != nil {
+		return result, err
+	}
+	if o.SQLitePath != "" {
+		if o.Source != "agentgateway" {
+			return result, exportdata.ErrConfiguration
+		}
+		return exportSQLite(parent, o)
+	}
 	if o.Format != "csv" && o.Format != "jsonl" {
 		return result, errors.New("export format must be csv or jsonl")
 	}
-	query, daily, err := queries(o)
+	query, daily, err := profile.queries(o)
 	if err != nil {
 		return result, err
 	}
 	if o.Daily && (!o.Start.Equal(o.Start.UTC().Truncate(24*time.Hour)) || !o.End.Equal(o.End.UTC().Truncate(24*time.Hour)) || o.End.Sub(o.Start) > 3660*24*time.Hour) {
 		return result, errors.New("daily export needs complete UTC days spanning at most 3,660 days")
 	}
-	raw, err := credentials(o.CredentialFile)
+	raw, err := sourceCredentials(o.CredentialFile, profile.env)
 	if err != nil {
 		return result, err
 	}
@@ -70,7 +81,7 @@ SET LOCAL idle_in_transaction_session_timeout = '120s';
 SET LOCAL client_encoding = 'UTF8';`); err != nil {
 		return result, err
 	}
-	if err = checkSchema(ctx, conn, o.Daily, o.RequestTags); err != nil {
+	if err = profile.schema(ctx, conn, o.Daily, o.RequestTags); err != nil {
 		return result, err
 	}
 	name := "spend." + o.Format

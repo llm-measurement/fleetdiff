@@ -126,12 +126,19 @@ func RunWithInput(args []string, in io.Reader, out, errout io.Writer) int {
 // RunWithExporter injects the only database capability. Run and RunWithInput
 // remain offline, including when their callers supply database options.
 func RunWithExporter(ctx context.Context, args []string, in io.Reader, out, errout io.Writer, exporter exportdata.Exporter) int {
+	if gatewayCommand(args) {
+		return runGateway(ctx, args, in, out, errout, exporter)
+	}
+	return runWithExporter(ctx, args, in, out, errout, exporter, "")
+}
+
+func runWithExporter(ctx context.Context, args []string, in io.Reader, out, errout io.Writer, exporter exportdata.Exporter, sourceNamespace string) int {
 	fail := func(code int, message string) int { fmt.Fprintln(errout, message); return code }
 	if len(args) > 0 && args[0] == "export" {
 		return runExport(ctx, args[1:], out, errout, exporter)
 	}
 	if len(args) > 0 && args[0] == "what-if" {
-		return runWhatIf(ctx, args[1:], out, errout, exporter)
+		return runWhatIf(ctx, args[1:], out, errout, exporter, sourceNamespace)
 	}
 	if len(args) > 0 && args[0] == "inspect" {
 		return runInspect(args[1:], in, out, errout)
@@ -393,6 +400,7 @@ func RunWithExporter(ctx context.Context, args []string, in io.Reader, out, erro
 			return runSessionBudget(*spendPath, *period, *budget, *secret, *format, *dailySpendPath, *top, *hashes, *counterWindow, *cachePauses, *cacheTTL, out, errout)
 		}
 		return runSpend(*spendPath, *format, spend.Options{
+			SourceNamespace: sourceNamespace, RecordedResponseModel: sourceNamespace != "",
 			BeforePeriod: *beforePeriod, AfterPeriod: *afterPeriod, GroupBy: *group,
 			SecretEnv: *secret, Top: *top, ShowHashes: *hashes, DailySpendPath: *dailySpendPath,
 			RoutingAudit: *routingAudit, RoutingBy: *routingBy, ScopeRoute: scopeRoute, ScopeAgent: scopeAgent,

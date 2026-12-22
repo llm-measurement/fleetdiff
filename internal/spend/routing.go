@@ -35,12 +35,13 @@ type RoutingFieldCoverage struct {
 }
 
 type RoutingFields struct {
-	Agent              RoutingFieldCoverage `json:"agent"`
-	OriginalRoute      RoutingFieldCoverage `json:"original_route"`
-	AttemptedFallbacks RoutingFieldCoverage `json:"attempted_fallbacks"`
-	SelectedModel      RoutingFieldCoverage `json:"selected_model"`
-	DeploymentID       RoutingFieldCoverage `json:"deployment_id"`
-	OverheadMarker     RoutingFieldCoverage `json:"overhead_marker"`
+	RecordedResponseModel *RoutingFieldCoverage `json:"recorded_response_model,omitempty"`
+	Agent                 RoutingFieldCoverage  `json:"agent"`
+	OriginalRoute         RoutingFieldCoverage  `json:"original_route"`
+	AttemptedFallbacks    RoutingFieldCoverage  `json:"attempted_fallbacks"`
+	SelectedModel         RoutingFieldCoverage  `json:"selected_model"`
+	DeploymentID          RoutingFieldCoverage  `json:"deployment_id"`
+	OverheadMarker        RoutingFieldCoverage  `json:"overhead_marker"`
 }
 
 type RoutingCallTypeCoverage struct {
@@ -246,22 +247,30 @@ func (c *RoutingFieldCoverage) add(state routingFieldState) {
 	}
 }
 
-func (c *RoutingFields) add(row Row) {
+func (c *RoutingFields) add(row Row, responseModel bool) {
 	c.Agent.add(routingTextState(row, "agent_id"))
 	c.OriginalRoute.add(routingTextState(row, "original_model_group"))
 	_, fallback := routingFallback(row)
 	c.AttemptedFallbacks.add(fallback)
-	c.SelectedModel.add(routingModelState(row, "model"))
+	if responseModel {
+		c.SelectedModel.add(routingModelState(row, "model_group"))
+		if c.RecordedResponseModel == nil {
+			c.RecordedResponseModel = &RoutingFieldCoverage{}
+		}
+		c.RecordedResponseModel.add(routingModelState(row, "model"))
+	} else {
+		c.SelectedModel.add(routingModelState(row, "model"))
+	}
 	c.DeploymentID.add(routingModelState(row, "model_id"))
 	c.OverheadMarker.add(routingTextState(row, "internal_call_origin"))
 }
 
-func (c *RoutingCoverage) add(row Row, side int) {
+func (c *RoutingCoverage) add(row Row, side int, responseModel bool) {
 	fields := &c.Before
 	if side == 1 {
 		fields = &c.After
 	}
-	fields.add(row)
+	fields.add(row, responseModel)
 	name := row.Values["call_type"]
 	if operation(name) == "" && name != "pass_through_endpoint" {
 		name = "unknown"
@@ -275,7 +284,7 @@ func (c *RoutingCoverage) add(row Row, side int) {
 	if side == 1 {
 		fields = &c.ByCallType[i].After
 	}
-	fields.add(row)
+	fields.add(row, responseModel)
 }
 
 type routingID struct {
@@ -433,6 +442,7 @@ type routingCohort struct {
 }
 
 type routingAccumulator struct {
+	responseModel                         bool
 	coverage                              RoutingCoverage
 	scope                                 *ScopeCoverage
 	selection                             *scopeSelection
@@ -451,7 +461,7 @@ func newRoutingAccumulator(opts Options, selection *scopeSelection) *routingAccu
 	if !opts.RoutingAudit && selection == nil {
 		return nil
 	}
-	a := &routingAccumulator{audit: opts.RoutingAudit, by: opts.RoutingBy, selection: selection}
+	a := &routingAccumulator{audit: opts.RoutingAudit, by: opts.RoutingBy, selection: selection, responseModel: opts.RecordedResponseModel}
 	if selection != nil {
 		a.scope = &ScopeCoverage{Kind: selection.kind}
 	}
@@ -475,7 +485,7 @@ func (a *routingAccumulator) observe(row Row, side int, key []byte) bool {
 	if a == nil {
 		return true
 	}
-	a.coverage.add(row, side)
+	a.coverage.add(row, side, a.responseModel)
 	matched, known := a.selection.match(row, key)
 	if a.scope != nil {
 		counts := &a.scope.Before
@@ -531,7 +541,7 @@ func (a *routingAccumulator) add(row Row, side int, key []byte, obs accounting.O
 		}
 	}
 	model := routingID{}
-	if RoutingSelectedModelKnown(row) {
+	if RoutingSelectedModelKnown(row) || a.responseModel && routingModelState(row, "model") == routingKnown {
 		model = routingRowIdentity(row, "model", "model", key)
 	}
 	if err := routingRegister(a.models, model, MaxRoutingModels); err != nil {
@@ -647,6 +657,11 @@ func (a *routingAccumulator) result(top int, hashes bool) (*RoutingAudit, *Scope
 		ClassifierOverhead:          RoutingRawMeasures{a.overhead[0].result(), a.overhead[1].result()},
 		OtherRows:                   RoutingRawMeasures{a.other[0].result(), a.other[1].result()},
 		Cohorts:                     []RoutingCohort{},
+	}
+	if a.responseModel {
+		r.Schema = "fleetdiff-agentgateway-routing-audit/v1"
+		r.SourceContract = "agentgateway-1.8.1-request-logs-routing/v1"
+		r.IdentityBasis = "gateway-recorded-response-model"
 	}
 	cohorts := make([]*routingCohort, 0, len(a.cohorts))
 	for _, c := range a.cohorts {

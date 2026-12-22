@@ -141,6 +141,9 @@ func renderRoutingCoverage(out io.Writer, rows []spend.RoutingCallTypeCoverage) 
 			fmt.Fprintf(out, "      %s known: %s -> %s; unknown: %s -> %s (column absent %s -> %s; null/empty %s -> %s; invalid %s -> %s).\n",
 				f.name, spendNumber(f.a.KnownRows), spendNumber(f.b.KnownRows), spendNumber(f.a.MissingRows), spendNumber(f.b.MissingRows), spendNumber(f.a.ColumnAbsentRows), spendNumber(f.b.ColumnAbsentRows), spendNumber(f.a.EmptyOrNullRows), spendNumber(f.b.EmptyOrNullRows), spendNumber(f.a.InvalidRows), spendNumber(f.b.InvalidRows))
 		}
+		if a, b := row.Before.RecordedResponseModel, row.After.RecordedResponseModel; a != nil && b != nil {
+			fmt.Fprintf(out, "      recorded response model known: %s -> %s; unknown: %s -> %s.\n", spendNumber(a.KnownRows), spendNumber(b.KnownRows), spendNumber(a.MissingRows), spendNumber(b.MissingRows))
+		}
 	}
 }
 
