@@ -36,8 +36,11 @@ import (
 // bridge networking versus --network none in CI. Assembly, reflection and
 // dynamic loading still require review; neither test proves absence of all I/O.
 // Explicit database export permits only the reviewed adapter/pgconn dial and
-// resolver APIs below. All packages still receive the HTTP/process/cgo checks;
-// offline packages cannot import the adapter or its driver runtime at all.
+// resolver APIs below, plus direct SQLite CLI calls in postgres/sqlite.go's
+// exportSQLite/runSQLiteCommand. Only main injects database export;
+// Run/RunWithInput stay offline.
+// All packages still receive HTTP/raw-process/cgo checks; offline packages
+// cannot import the adapter, its driver runtime, or os/exec at all.
 func TestProductionHasNoNetwork(t *testing.T) {
 	packages := listNetworkPackages(t, "../..")
 	for _, finding := range networkFindings(t, packages) {
@@ -112,6 +115,77 @@ func databaseNetworkFunction(owner, path, name string) bool {
 		path == "net" && (name == "DialContext" || name == "LookupHost")
 }
 
+func reviewedSQLiteProcessImport(owner, filename, path string) bool {
+	return owner == databaseAdapter && filename == "sqlite.go" && path == "os/exec"
+}
+
+// The graph node is permitted only when every import edge belongs to the
+// adapter. Its individual source files and API references are checked below.
+func reviewedSQLiteProcessDependency(packages []networkPackage) bool {
+	found := false
+	for _, p := range packages {
+		for _, path := range p.Imports {
+			if path == "os/exec" {
+				if p.ImportPath != databaseAdapter {
+					return false
+				}
+				found = true
+			}
+		}
+	}
+	return found
+}
+
+// This admits reviewed source capabilities, not arbitrary process helpers or a
+// sandbox for the executable/arguments. Changes to the CLI invocation need review.
+func reviewedSQLiteProcessCalls(owner, filename string, file *ast.File, info *types.Info) map[*ast.Ident]bool {
+	allowed := make(map[*ast.Ident]bool)
+	if !reviewedSQLiteProcessImport(owner, filename, "os/exec") {
+		return allowed
+	}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Body == nil || (fn.Name.Name != "exportSQLite" && fn.Name.Name != "runSQLiteCommand") {
+			continue
+		}
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			if _, ok := node.(*ast.FuncLit); ok {
+				return false
+			}
+			call, ok := node.(*ast.CallExpr)
+			if !ok || call.Ellipsis.IsValid() {
+				return true
+			}
+			var id *ast.Ident
+			switch fun := call.Fun.(type) {
+			case *ast.Ident:
+				id = fun
+			case *ast.SelectorExpr:
+				id = fun.Sel
+			default:
+				return true
+			}
+			obj, ok := info.Uses[id].(*types.Func)
+			if !ok || obj.Pkg() == nil || obj.Pkg().Path() != "os/exec" {
+				return true
+			}
+			switch obj.Name() {
+			case "LookPath":
+				if fn.Name.Name == "exportSQLite" && len(call.Args) == 1 {
+					value := info.Types[call.Args[0]].Value
+					allowed[id] = value != nil && value.Kind() == constant.String && constant.StringVal(value) == "sqlite3"
+				}
+			case "CommandContext":
+				allowed[id] = fn.Name.Name == "exportSQLite" && len(call.Args) >= 2
+			case "StdoutPipe", "Start", "Wait":
+				allowed[id] = fn.Name.Name == "runSQLiteCommand" && len(call.Args) == 0
+			}
+			return true
+		})
+	}
+	return allowed
+}
+
 func listNetworkPackages(t *testing.T, dir string) []networkPackage {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -153,8 +227,9 @@ func networkFindings(t *testing.T, packages []networkPackage) []string {
 		return os.Open(exports[path])
 	})
 	findings := databaseBoundaryFindings(packages)
+	sqliteProcessDependency := reviewedSQLiteProcessDependency(packages)
 	for _, p := range packages {
-		if networkImport(p.ImportPath) {
+		if networkImport(p.ImportPath) && !(p.ImportPath == "os/exec" && sqliteProcessDependency) {
 			findings = append(findings, p.ImportPath+": forbidden dependency in production graph")
 		}
 		if p.Standard {
@@ -178,7 +253,7 @@ func networkFindings(t *testing.T, packages []networkPackage) []string {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if networkImport(path) {
+				if networkImport(path) && !reviewedSQLiteProcessImport(p.ImportPath, name, path) {
 					findings = append(findings, fmt.Sprintf("%s: %s: forbidden import %s", p.ImportPath, fset.Position(spec.Pos()), path))
 				}
 			}
@@ -189,6 +264,12 @@ func networkFindings(t *testing.T, packages []networkPackage) []string {
 			t.Fatalf("type-check %s for network guard: %v", p.ImportPath, err)
 		}
 		filesystemCalls := reviewedFilesystemSyscalls(p.ImportPath, files, fset, info)
+		processCalls := make(map[*ast.Ident]bool)
+		for i, file := range files {
+			for id, allowed := range reviewedSQLiteProcessCalls(p.ImportPath, p.GoFiles[i], file, info) {
+				processCalls[id] = allowed
+			}
+		}
 		// Resolve symbols, not selector spelling. This catches import aliases,
 		// dot imports, method expressions, and saved function values while
 		// leaving shadowed names and unrelated Dial/Listen methods alone.
@@ -199,7 +280,7 @@ func networkFindings(t *testing.T, packages []networkPackage) []string {
 			if _, ok := obj.(*types.Func); !ok {
 				continue
 			}
-			if networkFunction(obj.Pkg().Path(), obj.Name()) && !databaseNetworkFunction(p.ImportPath, obj.Pkg().Path(), obj.Name()) && !filesystemCalls[id] {
+			if networkFunction(obj.Pkg().Path(), obj.Name()) && !databaseNetworkFunction(p.ImportPath, obj.Pkg().Path(), obj.Name()) && !filesystemCalls[id] && !processCalls[id] {
 				findings = append(findings, fmt.Sprintf("%s: %s: forbidden network/process API %s.%s", p.ImportPath, fset.Position(id.Pos()), obj.Pkg().Path(), obj.Name()))
 			}
 		}
@@ -282,6 +363,8 @@ func networkImport(path string) bool {
 
 func networkFunction(path, name string) bool {
 	switch path {
+	case "os/exec":
+		return true
 	case "os":
 		return name == "StartProcess"
 	case "net", "crypto/tls", "net/textproto":

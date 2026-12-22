@@ -448,6 +448,26 @@ func TestGatewaySQLiteNumericRoundTrip(t *testing.T) {
 	}
 }
 
+func TestGatewaySQLiteLegacyLimitPreamble(t *testing.T) {
+	withoutGatewayEnvironment(t)
+	path := sqliteFixture(t)
+	real, err := process.LookPath("sqlite3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := process.Command(real, ":memory:", ".limit length 1048576").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(output) == 0 {
+		gatewaySQLiteWrapper(t, "printf '%20s %s\\n' length 1048576\nexec "+strconv.Quote(real)+" \"$@\"\n")
+	}
+	rows := gatewaySQLiteRows(t, path)
+	if len(rows) != 3 || rows["first"]["prompt_tokens"] != "11" {
+		t.Fatal("CLI limit status changed or hid request rows")
+	}
+}
+
 func TestGatewaySQLiteStandaloneSnapshotOnly(t *testing.T) {
 	for _, kind := range []string{"wal-mode", "-wal", "-shm", "-journal", "oversize"} {
 		t.Run(kind, func(t *testing.T) {
