@@ -53,7 +53,7 @@ days; --period selects the database range. --from and --to always name models.
 Missing model or token splits remain unknown.
 `
 
-func runWhatIf(ctx context.Context, args []string, out, errout io.Writer, exporter exportdata.Exporter) int {
+func runWhatIf(ctx context.Context, args []string, out, errout io.Writer, exporter exportdata.Exporter, sourceNamespace string) int {
 	fail := func(code int, s string) int { fmt.Fprintln(errout, s); return code }
 	f := flag.NewFlagSet("what-if", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
@@ -181,7 +181,11 @@ func runWhatIf(ctx context.Context, args []string, out, errout io.Writer, export
 		if c.UsesRouting() {
 			read = spend.ReadRoutingReprice
 		}
-		source, err = read(*spendFile, *period, c.Add)
+		if sourceNamespace != "" {
+			source, err = spend.ReadGatewayReprice(*spendFile, *period, c.Add, c.UsesRouting())
+		} else {
+			source, err = read(*spendFile, *period, c.Add)
+		}
 	} else {
 		source, err = compare.ReadReprice(*summaryFile, *period, strings.Split(*expected, ","), *modelContract, c.Add)
 	}

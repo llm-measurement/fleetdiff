@@ -7,6 +7,7 @@ fleetdiff reads LiteLLM databases and exports or Langfuse exports to show what c
 - [Your LiteLLM database](#using-litellm)
 - [An existing export](#an-existing-export)
 - [Langfuse users: compare a local blob-storage export](docs/LANGFUSE.md)
+- [agentgateway users: PostgreSQL or SQLite request logs](docs/AGENTGATEWAY.md) (unreleased; build from source)
 - [No LiteLLM? Try the sample](#try-one-example)
 
 ## Using LiteLLM?

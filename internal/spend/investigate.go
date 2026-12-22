@@ -28,6 +28,9 @@ import (
 const MaxModels = 128
 
 type Options struct {
+	// Trusted adapters can scope sessions without fabricating an API key.
+	SourceNamespace                               string
+	RecordedResponseModel                         bool
 	BeforePeriod, AfterPeriod, GroupBy, SecretEnv string
 	DailySpendPath                                string
 	ProviderCountsPath, ProviderModelMapPath      string
@@ -157,7 +160,7 @@ func requestDigest(key []byte, id string) [32]byte {
 	return [32]byte(mac.Sum(nil))
 }
 
-func groupIdentity(row Row, group string, key []byte) ([32]byte, bool, error) {
+func groupIdentity(row Row, group string, key []byte, sourceNamespace ...string) ([32]byte, bool, error) {
 	if group == "agent" {
 		if row.agent == nil || row.agent.state != "known" {
 			return [32]byte{}, false, nil
@@ -173,6 +176,10 @@ func groupIdentity(row Row, group string, key []byte) ([32]byte, bool, error) {
 	}
 	parts := []string{value}
 	if group == "session" {
+		if len(sourceNamespace) != 0 && sourceNamespace[0] != "" {
+			digest, err := identity(key, "source-session", sourceNamespace[0], value)
+			return digest, true, err
+		}
 		if strings.TrimSpace(row.Values["api_key"]) == "" {
 			return [32]byte{}, false, nil
 		}
@@ -296,6 +303,10 @@ func investigate(path string, opts Options, source func(string, func(Row) error)
 	var seen requestDigests
 	callTypes := map[string]int{}
 	r := Report{Schema: "fleetdiff-litellm-spend/v1", AccountingID: accounting.ID, SourceContract: "litellm-spend-rows/v1", GroupBy: opts.GroupBy, Hashing: mode, Models: []Model{}, ZeroFilled: "cannot determine from this export", ProviderOrigin: "not declared by the supported SQL projection"}
+	if opts.RecordedResponseModel {
+		r.Schema = "fleetdiff-agentgateway-spend/v1"
+		r.SourceContract = "agentgateway-request-logs/v1"
+	}
 	secondDigest := sha256.New()
 	enc := json.NewEncoder(secondDigest)
 	err = read(path, func(row Row) error {
@@ -361,7 +372,7 @@ func investigate(path string, opts Options, source func(string, func(Row) error)
 		if e := routing.add(row, side, key, a, q); e != nil {
 			return e
 		}
-		group, present, e := groupIdentity(row, opts.GroupBy, key)
+		group, present, e := groupIdentity(row, opts.GroupBy, key, opts.SourceNamespace)
 		if e != nil {
 			return e
 		}
@@ -523,7 +534,7 @@ func investigate(path string, opts Options, source func(string, func(Row) error)
 	if r.Before.Cache.Read.Covered == nil || r.After.Cache.Read.Covered == nil || *r.Before.Cache.Read.Covered == 0 || *r.After.Cache.Read.Covered == 0 {
 		r.Cache.Rankings = nil
 	}
-	if err := orderCandidatesRead(path, &r, key, secondDigest.Sum(nil), selection, read, modelAliases); err != nil {
+	if err := orderCandidatesRead(path, &r, key, secondDigest.Sum(nil), selection, read, modelAliases, opts.SourceNamespace); err != nil {
 		return Report{}, err
 	}
 	if !r.Incomplete {

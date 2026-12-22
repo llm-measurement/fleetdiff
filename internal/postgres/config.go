@@ -31,7 +31,11 @@ var errURL = exportdata.ErrConfiguration
 var configMu sync.Mutex
 
 func credentials(path string) (string, error) {
-	value, set := os.LookupEnv(credentialEnv)
+	return sourceCredentials(path, credentialEnv)
+}
+
+func sourceCredentials(path, env string) (string, error) {
+	value, set := os.LookupEnv(env)
 	if path != "" {
 		if set {
 			return "", errCredentials

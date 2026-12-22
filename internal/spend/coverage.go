@@ -103,7 +103,7 @@ func orderCandidates(path string, r *Report, key, expected []byte, selection *sc
 	return orderCandidatesRead(path, r, key, expected, selection, read, nil)
 }
 
-func orderCandidatesRead(path string, r *Report, key, expected []byte, selection *scopeSelection, read func(string, func(Row) error) error, modelAliases map[[32]byte]string) error {
+func orderCandidatesRead(path string, r *Report, key, expected []byte, selection *scopeSelection, read func(string, func(Row) error) error, modelAliases map[[32]byte]string, sourceNamespace ...string) error {
 	groups := []*compare.Concentration{&r.Rankings}
 	if r.Cache.Rankings != nil {
 		groups = append(groups, r.Cache.Rankings)
@@ -139,7 +139,7 @@ func orderCandidatesRead(path string, r *Report, key, expected []byte, selection
 		if matched, _ := selection.match(row, key); !matched {
 			return nil
 		}
-		h, present, err := groupIdentity(row, r.GroupBy, key)
+		h, present, err := groupIdentity(row, r.GroupBy, key, sourceNamespace...)
 		if err != nil {
 			return err
 		}
