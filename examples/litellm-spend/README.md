@@ -7,7 +7,7 @@
 increase, and two keys account for all of it.** The report separates request
 count from request size where the usage records support that comparison.
 
-Install [fleetdiff v0.14.0](../../README.md#1-install-v0140) after publication, then run this fixture
+Install [fleetdiff v0.14.0](../../README.md#1-install-v0140) or later, then run this fixture
 from the repository root with the verified binary:
 
 ```sh

@@ -441,10 +441,12 @@ class ImporterTests(unittest.TestCase):
     def test_readme_selected_output_matches_run(self):
         result = investigate(ROOT / "synthetic.csv", encoding="text")
         actual = result.stdout.decode().splitlines()
-        for path in (ROOT / "README.md", ROOT.parents[1] / "README.md"):
-            block = path.read_text().split("```text\n", 1)[1].split("```", 1)[0]
-            require(all(line in actual for line in block.splitlines()),
-                    "README output does not match the tested report")
+        # The root README now demonstrates agentgateway; its exact output is
+        # checked by test_agentgateway_sample. Keep this fixture tied to its
+        # LiteLLM guide rather than comparing two different gateway examples.
+        block = (ROOT / "README.md").read_text().split("```text\n", 1)[1].split("```", 1)[0]
+        require(all(line in actual for line in block.splitlines()),
+                "LiteLLM README output does not match the tested report")
 
     def test_agent_route_change_keeps_all_usage(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
