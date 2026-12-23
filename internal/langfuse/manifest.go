@@ -28,11 +28,14 @@ const (
 )
 
 var (
-	ErrInvalid         = errors.New("invalid or over-limit Langfuse export")
-	ErrIncomplete      = errors.New("Langfuse export size or row count mismatch")
-	ErrUnsupported     = errors.New("unsupported Langfuse export format or table")
+	ErrInvalid = errors.New("invalid or over-limit Langfuse export")
+	//lint:ignore ST1005 Langfuse is a product name; retain the public error text.
+	ErrIncomplete  = errors.New("Langfuse export size or row count mismatch")
+	ErrUnsupported = errors.New("unsupported Langfuse export format or table")
+	//lint:ignore ST1005 Langfuse is a product name; retain the public error text.
 	ErrAccountingLimit = errors.New("Langfuse accounting aggregate exceeds supported bounds")
-	ErrFileLimit       = errors.New("Langfuse export exceeds supported limits: 1 MiB manifest, 16 MiB stored or expanded per file, or 100000 rows per file; use an hourly export schedule")
+	//lint:ignore ST1005 Langfuse is a product name; retain the public error text.
+	ErrFileLimit = errors.New("Langfuse export exceeds supported limits: 1 MiB manifest, 16 MiB stored or expanded per file, or 100000 rows per file; use an hourly export schedule")
 )
 
 type File struct {

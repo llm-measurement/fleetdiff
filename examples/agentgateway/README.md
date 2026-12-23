@@ -31,6 +31,8 @@ components. No gateway, container, provider or credentials are needed here.
 The complete expected stdout is [expected-user.txt](expected-user.txt).
 `user-1` is the synthetic user `ben`; real reports keep user names private.
 Use `--format json` to see the unrounded recorded-spend subtotals and coverage.
+Their last decimal places can vary with SQLite's rendering of binary64 costs;
+the tests compare exact sums of independently read per-row recorded values.
 
 ## Fixture
 

@@ -4,6 +4,7 @@
 
 from contextlib import closing
 import csv
+from decimal import Decimal
 import hashlib
 import json
 import os
@@ -54,6 +55,21 @@ class SampleFixtureTests(unittest.TestCase):
         self.assertFalse(any(Path(str(destination) + suffix).exists()
                              for suffix in ("-wal", "-shm", "-journal")))
         return destination
+
+    def recorded_costs(self, snapshot):
+        # SQLite versions can spell the same binary64 cost differently. Obtain
+        # an independent per-row reference from the CLI that reads the fixture,
+        # not from the importer or an aggregate rounded by the database.
+        result = spend.run([
+            "sqlite3", "-readonly", "-json", str(snapshot),
+            "SELECT substr(started_at,1,10) AS day, printf('%!.17g',cost) AS cost "
+            "FROM request_logs WHERE cost IS NOT NULL ORDER BY rowid;",
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        totals = {}
+        for row in json.loads(result.stdout):
+            totals[row["day"]] = totals.get(row["day"], Decimal(0)) + Decimal(row["cost"])
+        return totals
 
     def test_exact_thirty_rows_nulls_and_retry_markers(self):
         with closing(sqlite3.connect(self.fixture)) as database:
@@ -145,6 +161,7 @@ class SampleFixtureTests(unittest.TestCase):
     @unittest.skipUnless(CLI, "set FLEETDIFF_BIN or FLEETDIFF_RELEASE_BINARY")
     def test_user_report_matches_expected_output_and_json_accounting(self):
         snapshot = self.snapshot()
+        recorded_costs = self.recorded_costs(snapshot)
         original = snapshot.read_bytes()
         command = [CLI, "investigate", "--agentgateway-sqlite", str(snapshot),
                    "--before-period", "2026-10-07", "--after-period", "2026-10-08", "--group-by", "user"]
@@ -164,7 +181,9 @@ class SampleFixtureTests(unittest.TestCase):
                 window = report[side]
                 self.assertEqual(window["logged_model_requests"], requests)
                 self.assertEqual(window["recorded_tokens"], tokens)
-                self.assertEqual(window["recorded_spend_usd"], cost)
+                actual = Decimal(window["recorded_spend_usd"])
+                self.assertEqual(actual, recorded_costs["2026-10-" + ("07" if side == "before" else "08")])
+                self.assertLess(abs(actual - Decimal(cost)), Decimal("0.00000000000000001"))
                 for field in ("missing_token_fields", "missing_recorded_spend", "failed_records"):
                     self.assertEqual(window["quality"][field], missing)
                 self.assertEqual(window["quality"]["zero_only_origin_unknown"], 0)

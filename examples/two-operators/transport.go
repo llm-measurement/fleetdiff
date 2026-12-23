@@ -37,6 +37,7 @@ func docker(ctx context.Context, env []string, args ...string) ([]byte, error) {
 	stdout, stderr := &limitedBuffer{limit: 2 << 20}, &limitedBuffer{limit: 2 << 20}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if err := cmd.Run(); err != nil {
+		//lint:ignore ST1005 Docker is a product name; retain the public error text.
 		return nil, fmt.Errorf("Docker %s failed; check the daemon and pinned image, or inspect the private run directory", args[0])
 	}
 	if len(args) > 0 && args[0] == "logs" {
