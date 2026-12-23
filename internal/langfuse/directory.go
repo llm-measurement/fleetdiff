@@ -351,6 +351,7 @@ func loadDirectory(dir, group, tag string) (snapshot, error) {
 	}
 	for name, prior := range names {
 		if !sameFile(prior, after[name]) {
+			//lint:ignore ST1005 Langfuse is a product name; retain the public error text.
 			return out, errors.New("Langfuse directory changed while reading; use a completed immutable copy")
 		}
 	}
@@ -556,6 +557,7 @@ func Investigate(dir, group, tag string, opts spend.Options) (Report, error) {
 		return Report{}, errors.New("unsupported Langfuse group; tag grouping requires --langfuse-tag")
 	}
 	if group == "agent" && opts.AgentSource != "request-tag" {
+		//lint:ignore ST1005 Langfuse is a product name; retain the public error text.
 		return Report{}, errors.New("Langfuse agent grouping requires agent-source request-tag")
 	}
 	check := opts

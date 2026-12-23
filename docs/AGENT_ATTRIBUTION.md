@@ -10,12 +10,11 @@ change, known agents account for 500 tokens/USD5, unknown identity for
 
 ## Run The Fixture
 
-These options are prepared for v0.14.0, not available in v0.13.1. Build this
-checkout while release publication is pending:
+These options require v0.14.0 or later, not v0.13.1. Use the
+[verified binary](../README.md#install-a-binary) from a matching checkout:
 
 ```sh
-go build -o bin/fleetdiff ./cmd/fleetdiff
-bin/fleetdiff investigate --litellm-spend examples/litellm-spend/agent-tags.csv \
+./fleetdiff-install/fleetdiff investigate --litellm-spend examples/litellm-spend/agent-tags.csv \
   --before-period 2026-10-07 --after-period 2026-10-08 \
   --group-by agent --agent-source request-tag --agent-tag-prefix 'agent:' \
   --rank-by recorded-spend-change

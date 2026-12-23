@@ -2,8 +2,7 @@
 
 ## Supported Versions
 
-Security fixes target the latest patch in the `0.14.x` release line and `main`.
-Once v0.15.0 is published, fixes target the `0.15.x` release line and `main`.
+Security fixes target the latest patch in the `0.16.x` release line and `main`.
 Use the newest patch and record its version and revision when running trials.
 Older patches and development snapshots do not receive routine backports.
 Dependencies and the Go toolchain are reviewed on an ongoing basis.
@@ -50,15 +49,19 @@ example starts local Docker collectors and may download its pinned image.
 
 ## Native Database Export
 
-Only explicit `export litellm`, `investigate --litellm-db` and `what-if --litellm-db`
-connect to PostgreSQL. This adds a network boundary, not telemetry, update checks
-or provider calls.
+Only explicit database commands (`export litellm`, `export agentgateway`, and
+`investigate` or `what-if` with `--litellm-db` or `--agentgateway-db`) connect to
+PostgreSQL. This adds a network boundary, not telemetry, update checks or
+provider calls. agentgateway SQLite mode reads a completed standalone backup
+through a bounded local SQLite subprocess; it never reads an active WAL store.
 
-- Supply exactly one credential source: `FLEETDIFF_LITELLM_DATABASE_URL` or
+- For PostgreSQL, supply exactly one credential source: `FLEETDIFF_LITELLM_DATABASE_URL`
+  (`FLEETDIFF_AGENTGATEWAY_DATABASE_URL` for agentgateway) or
   `--database-url-file` pointing to an owned regular mode-0600 file. Literal
   URL arguments and symlink components are rejected. Native export ignores
   inherited `PG*` settings, `~/.pgpass`, PostgreSQL service files and implicit
   client certificates. It never prints connection details or raw driver errors.
+  SQLite mode accepts no database credentials and refuses them if present.
 - Remote connections require `sslmode=verify-full`; `verify-ca` is not accepted.
   Only numeric loopback addresses or Unix sockets may use `sslmode=disable`.
   The query allowlist is `sslmode`, optional `sslrootcert`, and `host` only for
@@ -81,7 +84,8 @@ or provider calls.
   Remove only the run's abandoned staging data under your retention policy.
 
 See the [native export contract](docs/NATIVE_EXPORT.md) for setup, exact grants,
-limits and failure handling. See the
+limits and failure handling, and the [agentgateway guide](docs/AGENTGATEWAY.md)
+for its PostgreSQL projection and SQLite trust boundary. See the
 [comparison contract](docs/COMPARISON.md) for input limits and trust assumptions.
 See [inspection](docs/INSPECT.md) for bounded decoding, source semantics, and key handling.
 See [operations](docs/OPERATIONS.md) for installation verification, isolated

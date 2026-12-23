@@ -5,7 +5,6 @@ package scenario
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"strconv"
 	"testing"
@@ -170,7 +169,7 @@ func TestResearchRecipeAndTraceOwnership(t *testing.T) {
 					t.Fatal("shared MCP resource absent from one operator")
 				}
 			}
-			t.Log(fmt.Sprintf("%d disjoint spans, %d roots, %d cross-operator invocations", len(spans), roots, delegates))
+			t.Logf("%d disjoint spans, %d roots, %d cross-operator invocations", len(spans), roots, delegates)
 		})
 	}
 }

@@ -15,8 +15,8 @@ import (
 	"testing"
 )
 
-const installTestVersion = "v0.15.0"
-const readmeInstallVersion = "v0.15.0"
+const installTestVersion = "v0.16.0"
+const readmeInstallVersion = "v0.16.0"
 const installTestURL = "https://raw.githubusercontent.com/llm-measurement/fleetdiff/0d7db95c5bb3013f8c564c91fbb07b6235a2664e/scripts/install.sh"
 
 func TestInstallDocumentationVersionPins(t *testing.T) {
@@ -27,6 +27,7 @@ func TestInstallDocumentationVersionPins(t *testing.T) {
 			`<a id="1-install-v0140"></a>`,
 			`<a id="1-install-v0141"></a>`,
 			`<a id="1-install-v0120"></a>`,
+			`<a id="1-install-v0150"></a>`,
 			"`gh` need not be signed in", "https://llm-measurement.github.io/litellm-spend.html",
 			"https://llm-measurement.github.io/routing.html", "https://llm-measurement.github.io/row-coverage.html"},
 		"../SECURITY.md":                                 {"`" + strings.Join(parts[:2], ".") + ".x` release line"},

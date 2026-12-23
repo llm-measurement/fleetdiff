@@ -4,6 +4,20 @@ Notable user-visible changes are recorded here, newest first.
 
 ## [Unreleased]
 
+## [0.16.0]
+
+See the [release notes](docs/releases/v0.16.0.md).
+
+- Find who drove a change in agentgateway recorded spend from PostgreSQL or a
+  completed standalone SQLite snapshot. Reuse period comparisons, keyed user,
+  team and session rankings, session review, routing evidence and what-if.
+- Ship a reproducible synthetic agentgateway request log, expected user-grouped
+  output and packaged-binary checks. Clarify SQLite backup preparation for live
+  versus cleanly stopped WAL databases.
+- Include the opt-in cache-write pause review in the release binary, with
+  per-row lifetime evidence, explicit fallback assumptions and missing-count
+  coverage. Existing reports are unchanged without the option.
+
 ## [0.15.0]
 
 See the [release notes](docs/releases/v0.15.0.md).

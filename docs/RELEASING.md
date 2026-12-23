@@ -97,7 +97,7 @@ verify that every advertised version is downloadable. Do not replace immutable t
 or artifacts to correct a failed publication; fix forward with a new version if
 any release content must change.
 
-## After Publishing v0.15.0
+## After Publishing v0.16.0
 
 From an anonymous clone in a fresh directory outside any synced workspace:
 
@@ -106,7 +106,7 @@ From an anonymous clone in a fresh directory outside any synced workspace:
    [OPERATIONS](OPERATIONS.md#install-and-verify). Confirm the signed tag and
    recorded build revision match the approved commit.
 2. Run the README's verified installer into a new directory. Confirm the native
-   executable reports `v0.15.0`, then run the packaged-binary tests above.
+   executable reports `v0.16.0`, then run the packaged-binary tests above.
 3. Set `FLEETDIFF_BIN` to that freshly installed executable and run the exact
    [pinned database test](../examples/litellm-spend/TESTING.md#pinned-database-integration).
    It exercises the real pinned writer, a SELECT-only SQL export and the released
@@ -161,6 +161,19 @@ From an anonymous clone in a fresh directory outside any synced workspace:
     Retain the 18 default text/JSON byte comparisons against v0.13.1 separately
     from these opt-in agent checks. Publish site pins and guide text only after
     these released-artifact gates pass; do not treat source tests as that proof.
+14. Follow the [agentgateway sample](../examples/agentgateway/README.md) with the
+    installed executable. Generate its synthetic SQLite snapshot, compare the
+    user-grouped report with the checked expected output, and run
+    `TestReleaseBinaryAgentGatewaySample`. Verify the cut stream remains missing
+    spend and recorded retry counters never multiply request cost.
+
+The manually dispatched `public-install.yml` workflow performs a separate
+anonymous tag clone with fresh Go, Docker and GitHub CLI caches on hosted Linux.
+It follows the README installer and synthetic example, exercises the released
+binary and runs the pinned database checks. Supply the approved release tag and
+exact source commit after publication. It has no publication rights and does
+not replace the four native-platform jobs above. Record its scope and result
+before updating site pins; a failure requires a fix-forward, never a moved tag.
 
 The release workflow tests every native platform before publication. The local
 outsider run proves the post-publication download and database path on its own
