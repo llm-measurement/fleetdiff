@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: Apache-2.0
+# Code authors: Vijay and Codex
+name: public-install
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published release tag
+        type: string
+        required: true
+        default: v0.16.0
+      expected_commit:
+        description: Reviewed release source commit
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-install-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_CONFIG_SYSTEM: /dev/null
+      GIT_TERMINAL_PROMPT: "0"
+      GIT_ASKPASS: /bin/false
+      GH_TOKEN: ""
+      GITHUB_TOKEN: ""
+      GH_CONFIG_DIR: ${{ github.workspace }}/.cache/outsider-gh
+      DOCKER_CONFIG: ${{ github.workspace }}/.cache/outsider-docker
+      GOCACHE: ${{ github.workspace }}/.cache/outsider-go
+      GOMODCACHE: ${{ github.workspace }}/.cache/outsider-mod
+      GOWORK: "off"
+    steps:
+      - name: Clone the public release anonymously
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          test ! -e source
+          mkdir -p "$GH_CONFIG_DIR" "$DOCKER_CONFIG" "$GOCACHE" "$GOMODCACHE" run
+          git -c credential.helper= -c core.hooksPath=/dev/null clone \
+            --depth 1 --branch "$RELEASE_TAG" \
+            https://github.com/llm-measurement/fleetdiff.git source
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          command -v curl gh shasum tar sqlite3
+          sqlite3 --version
+
+      - name: Follow the literal README installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          readme = Path("source/README.md").read_text()
+          block = readme.split("```sh\n", 1)[1].split("\n```", 1)[0]
+          Path("run/readme-install.sh").write_text(block + "\n")
+          PY
+          cd source
+          bash -euo pipefail ../run/readme-install.sh
+          ./fleetdiff-install/fleetdiff --version | tee ../run/installed-version.txt
+          grep -F "$RELEASE_TAG" ../run/installed-version.txt
+          grep -F "$EXPECTED_COMMIT" ../run/installed-version.txt
+          printf 'FLEETDIFF_RELEASE_BINARY=%s/source/fleetdiff-install/fleetdiff\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          printf 'FLEETDIFF_BIN=%s/source/fleetdiff-install/fleetdiff\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          printf 'FLEETDIFF_LINUX_BIN=%s/source/fleetdiff-install/fleetdiff\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Follow the README synthetic example
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          readme = Path("source/README.md").read_text()
+          example = readme.split("## Try One Example\n", 1)[1]
+          block = example.split("```sh\n", 1)[1].split("\n```", 1)[0]
+          Path("run/readme-example.sh").write_text(block + "\n")
+          PY
+          cd source
+          bash -euo pipefail ../run/readme-example.sh | tee ../run/readme-example.txt
+          cmp examples/agentgateway/expected-user.txt ../run/readme-example.txt
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.12"
+          cache: false
+
+      - name: Verify commands from the installed published binary
+        working-directory: source
+        run: |
+          go test ./internal/cli -run '^TestReleaseBinary' -count=1 -timeout=15m -v
+          go test ./scripts -run '^TestInstallDocumentationVersionPins$' -count=1 -timeout=2m -v
+
+      - name: Verify pinned database export through the installed binary
+        working-directory: source
+        timeout-minutes: 15
+        env:
+          FLEETDIFF_SPEND_DOCKER: "1"
+        run: |
+          docker pull ghcr.io/berriai/litellm@sha256:625981c83410a3ea68eb0697590a57ec1d764d634514d54fa5db0591077ee839
+          docker pull postgres@sha256:3645570cccdfa447589da9f57dd740faa29b30938e861289a5574b6ca6b03826
+          python3 -B -m unittest discover -s examples/litellm-spend -p 'test_*.py' -v

@@ -1,16 +1,11 @@
 # agentgateway Request Logs
 
-**Unreleased main-branch reader:** these flags will be on main after this change
-merges. They are **not in the released fleetdiff v0.15.0 binary**. Build from
-source until a release includes this reader; installing v0.15.0 is not sufficient.
-From the repository root, with the Go version required by `go.mod`:
+Find which users, teams or sessions drove a change in recorded spend from
+PostgreSQL or a completed SQLite snapshot.
 
-```sh
-go build -o ./bin/fleetdiff ./cmd/fleetdiff
-./bin/fleetdiff --version
-```
-
-Every command below uses that source-built binary, not the v0.15.0 release.
+The reader requires **fleetdiff v0.16.0**. Use the [verified installer](../README.md#install-a-binary)
+for that version; v0.15.0 does not include these
+flags. Commands below use `./fleetdiff-install/fleetdiff` from that installation.
 
 Read agentgateway v1.8.1 `request_logs` through the same request-level `spend.Row`
 pipeline used for LiteLLM and Langfuse. No task outcomes are inferred or imported.
@@ -24,7 +19,8 @@ never in command arguments. Do not supply both. Remote hosts require
 credential-file checks are shared with the LiteLLM exporter.
 
 ```sh
-./bin/fleetdiff investigate --agentgateway-db --database-url-file /private/path/database-url \
+./fleetdiff-install/fleetdiff investigate --agentgateway-db \
+  --database-url-file "$HOME/.config/agentgateway-db-url" \
   --before-period 2026-10-07 --after-period 2026-10-08 --group-by user
 ```
 
@@ -39,18 +35,33 @@ or fetch-and-filter application code.
 ## SQLite
 
 The input must be a completed, quiescent standalone SQLite snapshot, at most
-256 MiB, with no WAL, SHM or journal companion. Prepare it with SQLite in a
-trusted private directory; do not copy a live database file without its WAL:
+256 MiB, with no WAL, SHM or journal companion. A controlled, trusted snapshot
+preparer runs SQLite in a private directory. **Copy while agentgateway is running**
+using SQLite's consistent snapshot operation, which includes committed WAL data:
 
 ```sh
 umask 077
-sqlite3 -readonly /private/path/live-requests.db \
-  "VACUUM main INTO '/private/path/new-snapshot.db';"
+live_db="$HOME/agentgateway/requests.db"
+snapshot_db="$HOME/agentgateway/new-snapshot.db"
+sqlite3 -readonly "$live_db" "VACUUM main INTO '$snapshot_db';"
 ```
 
-The new destination must not already exist. Keep it unchanged until the export
-finishes. SQLite's snapshot operation includes committed WAL data. For larger
-sources, use PostgreSQL or an administrator-prepared smaller snapshot.
+**If the gateway has stopped cleanly, omit `-readonly`:** a WAL-mode database
+with no remaining side files can otherwise fail with `unable to open database
+file (14)`.
+
+```sh
+sqlite3 "$live_db" "VACUUM main INTO '$snapshot_db';"
+```
+
+The second command allows the trusted preparer to open the stopped source
+read/write so SQLite can manage its side files. It does not change fleetdiff's
+read-only contract: fleetdiff reads only the completed backup, never the live
+database. Do not run both recipes for the same destination, which must be new.
+Never copy a live main file alone or discard/ignore WAL data. Keep the completed
+snapshot unchanged with no writers until the export finishes, and use a path
+with no symlink components. For larger sources, use PostgreSQL or an
+administrator-prepared smaller snapshot.
 
 The `sqlite3` executable must be on PATH, with JSON, `printf`, `-safe`,
 `-deserialize` and `-maxsize` support. There is no new Go driver or CGO dependency.
@@ -73,11 +84,11 @@ are refused. Each SQLite value is additionally capped at 1 MiB, including stored
 attributes used inside SQL; larger source values fail closed.
 
 ```sh
-./bin/fleetdiff investigate --agentgateway-sqlite /private/path/new-snapshot.db \
+./fleetdiff-install/fleetdiff investigate --agentgateway-sqlite "$snapshot_db" \
   --before-period 2026-10-07 --after-period 2026-10-08 --group-by team
-./bin/fleetdiff investigate --agentgateway-sqlite /private/path/new-snapshot.db \
+./fleetdiff-install/fleetdiff investigate --agentgateway-sqlite "$snapshot_db" \
   --period 2026-10-08 --session-budget-usd 1
-./bin/fleetdiff what-if --agentgateway-sqlite /private/path/new-snapshot.db \
+./fleetdiff-install/fleetdiff what-if --agentgateway-sqlite "$snapshot_db" \
   --period 2026-10-08 --from MODEL --to OTHER_MODEL --fraction 0.5
 ```
 
@@ -95,9 +106,9 @@ private temporary files. Existing caps apply: 10 million rows, 16 GiB per file,
 is never published.
 
 ```sh
-./bin/fleetdiff export agentgateway --agentgateway-sqlite /private/path/new-snapshot.db \
-  --out /private/path/new-export --from 2026-10-07 --to 2026-10-09
-./bin/fleetdiff investigate --agentgateway-spend /private/path/new-export/spend.csv \
+./fleetdiff-install/fleetdiff export agentgateway --agentgateway-sqlite "$snapshot_db" \
+  --out "$HOME/agentgateway/new-export" --from 2026-10-07 --to 2026-10-09
+./fleetdiff-install/fleetdiff investigate --agentgateway-spend "$HOME/agentgateway/new-export/spend.csv" \
   --before-period 2026-10-07 --after-period 2026-10-08 --routing-audit
 ```
 
@@ -107,6 +118,13 @@ API results or a raw dump containing attributes/payloads. Both database flags us
 the last 14 complete UTC days by default. Explicit periods must be completed.
 Only explicit database capability injection permits database access; embedded
 `cli.Run`/`RunWithInput` remain offline.
+
+## Synthetic Example
+
+The [30-row example](../examples/agentgateway/README.md) includes a fixture
+generator, snapshot and investigation commands for October 7/8, and the complete
+expected `--group-by user` report. It needs only Python 3, SQLite and fleetdiff;
+no gateway, provider, credentials or container is used.
 
 ## Mapping and Limits
 
@@ -157,6 +175,14 @@ Schema references: [Postgres producer](https://github.com/agentgateway/agentgate
 [SQLite deserialization](https://www.sqlite.org/c3ref/deserialize.html).
 
 ## Qualification
+
+`examples/litellm-spend/test_agentgateway_sample.py` uses the existing Python
+discovery lane. It checks the exact synthetic rows, NULLs, retry markers and
+snapshot commands. With `FLEETDIFF_BIN` set to the lane's own built binary, it
+also checks the complete expected report, JSON accounting and private aliases.
+`TestReleaseBinaryAgentGatewaySample` reuses those checks with
+`FLEETDIFF_RELEASE_BINARY` set to the unpacked archive's executable. SQLite is
+mandatory in hosted/release checks, and the packaged gate rejects skipped tests.
 
 Focused Go regressions cover canonical projection, read-only SQLite snapshots, typed JSON
 allowlists, nulls, HTTP-200 stream errors, namespace/key separation, inclusive

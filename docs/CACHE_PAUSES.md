@@ -10,11 +10,12 @@ pauses, catalog estimates, provider and session breakdowns, and coverage counts.
 
 ## Run The Review
 
-From a source checkout:
+This opt-in review requires v0.16.0. Use the [verified binary](../README.md#install-a-binary)
+for that version:
 
 ```sh
-go run ./cmd/fleetdiff investigate --litellm-spend spend.csv --cache-pauses
-go run ./cmd/fleetdiff investigate --litellm-spend spend.csv --cache-pauses \
+./fleetdiff-install/fleetdiff investigate --litellm-spend spend.csv --cache-pauses
+./fleetdiff-install/fleetdiff investigate --litellm-spend spend.csv --cache-pauses \
   --period 2026-10-03 --cache-ttl 5m --format json
 ```
 
@@ -42,7 +43,7 @@ psql 'service=litellm_readonly' -Xq -v ON_ERROR_STOP=1 \
   -v cache_pause_details=true -v csv_file="$export_dir/spend.csv" \
   -f examples/litellm-spend/export.sql \
   >"$export_dir/private-psql.out" 2>"$export_dir/private-psql.err"
-go run ./cmd/fleetdiff investigate --litellm-spend "$export_dir/spend.csv" \
+./fleetdiff-install/fleetdiff investigate --litellm-spend "$export_dir/spend.csv" \
   --cache-pauses --period 2026-10-03
 ```
 

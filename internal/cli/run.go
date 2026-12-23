@@ -46,6 +46,9 @@ Local and read-only.
 Usage:
   fleetdiff export litellm --out NEW_DIRECTORY [options]
   fleetdiff investigate --litellm-db [--daily] [--routing-audit] [options]
+  fleetdiff investigate --agentgateway-db [options]
+  fleetdiff investigate --agentgateway-sqlite SNAPSHOT [options]
+  fleetdiff investigate --agentgateway-spend FILE [options]
   fleetdiff what-if --litellm-db --from MODEL --to MODEL --fraction 0.5 [options]
   fleetdiff inspect [options] CAPTURE
   fleetdiff diagnose [options] CONFIG
@@ -72,6 +75,9 @@ Options:
   --show-hashes              Include pseudonymous, linkable hashes in output
   --litellm-spend FILE        Read a request-level SQL export: CSV, JSON array or JSONL
   --litellm-db                Export a private database snapshot, then analyze locally
+  --agentgateway-db           Read agentgateway PostgreSQL request_logs
+  --agentgateway-sqlite FILE  Read a completed standalone SQLite backup, at most 256 MiB
+  --agentgateway-spend FILE   Read a canonical agentgateway export offline
   --database-url-file FILE    Read database credentials from an owner-only regular file
   --keep-export NEW_DIRECTORY Keep the private export; otherwise remove it after analysis
   --daily                    Export daily counters for database row coverage
@@ -106,6 +112,7 @@ inspect reads local OTLP captures; run fleetdiff inspect --help for capture opti
 diagnose checks supported collector configuration; scan checks retained summary history.
 File commands run offline. Only explicit database commands connect to Postgres.
 Database periods default to the last 14 complete UTC days; export --help has details.
+agentgateway groups are user (default), team or session; API-key and agent identity are unavailable.
 Default output uses aliases for identities.
 Spend periods default to the latest two complete 7-day UTC intervals in the file.
 With fewer than 14 complete days, supply both period flags. Daily UI aggregates

@@ -2,13 +2,15 @@
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/llm-measurement/fleetdiff/badge)](https://scorecard.dev/viewer/?uri=github.com/llm-measurement/fleetdiff)
 
-fleetdiff reads LiteLLM databases and exports or Langfuse exports to show what changed in recorded spend and who drove it, with routing and missing-row checks for LiteLLM.
+fleetdiff shows what changed in recorded spend and who drove it. It reads
+LiteLLM and agentgateway databases and exports or Langfuse exports, with routing
+and missing-row checks for LiteLLM.
 
 - [Your LiteLLM database](#using-litellm)
 - [An existing export](#an-existing-export)
 - [Langfuse users: compare a local blob-storage export](docs/LANGFUSE.md)
-- [agentgateway users: PostgreSQL or SQLite request logs](docs/AGENTGATEWAY.md) (unreleased; build from source)
-- [No LiteLLM? Try the sample](#try-one-example)
+- [agentgateway users: PostgreSQL or SQLite request logs](docs/AGENTGATEWAY.md) (v0.16.0)
+- [No database handy? Try the sample](#try-one-example)
 
 ## Using LiteLLM?
 
@@ -26,13 +28,14 @@ fleetdiff reads LiteLLM databases and exports or Langfuse exports to show what c
 
 <a id="1-install-v0140"></a>
 <a id="1-install-v0141"></a>
+<a id="1-install-v0150"></a>
 
-### 1. Install v0.15.0
+### 1. Install v0.16.0
 
 Linux or macOS; needs curl, gh, shasum and tar. The installer checks the release before unpacking it.
 
 ```sh
-bash -o pipefail -c 'curl --fail --location --proto "=https" --tlsv1.2 https://raw.githubusercontent.com/llm-measurement/fleetdiff/0d7db95c5bb3013f8c564c91fbb07b6235a2664e/scripts/install.sh | sh -s -- v0.15.0 ./fleetdiff-install'
+bash -o pipefail -c 'curl --fail --location --proto "=https" --tlsv1.2 https://raw.githubusercontent.com/llm-measurement/fleetdiff/0d7db95c5bb3013f8c564c91fbb07b6235a2664e/scripts/install.sh | sh -s -- v0.16.0 ./fleetdiff-install'
 ./fleetdiff-install/fleetdiff --version
 ```
 
@@ -73,7 +76,7 @@ or `session` for another view; add `--format json` for automation.
 [Export guide](examples/litellm-spend/README.md); [compare recorded cache reuse](docs/CACHE.md).
 For a single-period [session-budget review](docs/SESSION_BUDGET.md), add
 `--session-budget-usd 1.00` instead of a two-period grouping.
-From a source checkout, add `--cache-pauses` for an optional
+In v0.16.0, add `--cache-pauses` for an optional
 [cache-write pause review](docs/CACHE_PAUSES.md) with per-row lifetimes,
 fallback assumptions and missing-count coverage.
 To check for missing spend-log rows, [export the daily counts too](docs/ROW_COVERAGE.md)
@@ -89,31 +92,34 @@ Keep the export private; it excludes prompts and responses but retains identitie
 
 ## Try One Example
 
-Install fleetdiff using [step 1](#1-install-v0120), then run the synthetic example:
+This agentgateway example requires **v0.16.0**; v0.15.0 does not include the
+reader. Use Python 3, SQLite and a matching checkout:
 
 ```sh
-curl --fail --location --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/llm-measurement/fleetdiff/v0.15.0/examples/litellm-spend/synthetic.csv \
-  --output synthetic.csv
-./fleetdiff-install/fleetdiff investigate --litellm-spend synthetic.csv \
-  --before-period 2026-10-07 --after-period 2026-10-08
+umask 077
+python3 examples/agentgateway/make_fixture.py requests.db
+sqlite3 requests.db "VACUUM main INTO 'snapshot.db';"
+./fleetdiff-install/fleetdiff investigate --agentgateway-sqlite snapshot.db \
+  --before-period 2026-10-07 --after-period 2026-10-08 --group-by user
 ```
 
 Selected output:
 
 ```text
-Recorded tokens doubled (8,000 -> 16,000).
-model-1 accounts for 100% of the net recorded increase (+8,000 tokens).
-  model-1: 4,000 -> 12,000 recorded tokens; 4 -> 6 requests.
-    1,000.00 -> 2,000.00 recorded tokens per request; +3,000 from request count, +5,000 from request size.
-  2 leading tracked keys account for 100% of the net recorded increase.
-  Zero-only records, origin unknown: 2 -> 4.
-  Failed records (overlap usage categories): 1 -> 2.
+Recorded tokens rose by 150% (10,000 -> 25,000).
+Logged model requests: 10 -> 20.
+  user-1: 3,000 -> 18,000 tokens; change +15,000.
+  1 leading tracked user accounts for 100% of the net recorded increase.
+  Missing token fields: 0 -> 1.
+  Missing/invalid cost: 0 -> 1.
 ```
 
-Two keys explain the increase. The zero-only and failed rows point to records
-worth reviewing in LiteLLM. The [fixture and checks](examples/litellm-spend/TESTING.md)
-make these answers reproducible.
+One user accounts for the recorded token increase; one cut stream needs review.
+The [sample and full expected output](examples/agentgateway/README.md) explain the
+30 rows, NULLs and retry markers. For real logs, [prepare a consistent snapshot](docs/AGENTGATEWAY.md#sqlite)
+while the gateway runs, or omit `-readonly` after it stops. Never copy a live main file alone.
+The snapshot preparer is trusted; fleetdiff only reads the completed backup.
+[Try the LiteLLM sample instead](examples/litellm-spend/README.md).
 
 The summary-file path also shows session concentration:
 
@@ -126,16 +132,16 @@ The summary-file path also shows session concentration:
 
 ## Install
 
-The installer verifies the v0.15.0 platform binary for your machine.
+The installer verifies the v0.16.0 platform binary for your machine.
 For public release downloads, `gh` need not be signed in.
-For manual downloads, use the [v0.15.0 archives](https://github.com/llm-measurement/fleetdiff/releases/tag/v0.15.0)
+For manual downloads, use the [v0.16.0 archives](https://github.com/llm-measurement/fleetdiff/releases/tag/v0.16.0)
 and [verification instructions](docs/OPERATIONS.md#install-and-verify).
 An administrator can verify and transfer artifacts through an approved internal mirror.
 
 With a security-patched Go 1.26 toolchain, install the same version from its module:
 
 ```sh
-go install github.com/llm-measurement/fleetdiff/cmd/fleetdiff@v0.15.0
+go install github.com/llm-measurement/fleetdiff/cmd/fleetdiff@v0.16.0
 ```
 
 The executable goes to `GOBIN`, or `$(go env GOPATH)/bin` when unset.
@@ -159,18 +165,19 @@ See [source builds and version reporting](docs/OPERATIONS.md#build-from-source).
 
 fleetdiff also compares LLM usage summaries, flags unusual windows, and checks
 trace captures and collector configurations. File-based commands stay offline;
-the database path reads from your LiteLLM instance and reports locally.
+the database paths read LiteLLM or agentgateway logs and report locally.
 
 Guides: [LiteLLM spend](https://llm-measurement.github.io/litellm-spend.html) | [Routing](https://llm-measurement.github.io/routing.html) | [Row coverage](https://llm-measurement.github.io/row-coverage.html).
 
 | | |
 | --- | --- |
-| Commands | `investigate`, `what-if`, `scan`, `compare`, `inspect`, `diagnose`, `export litellm` |
+| Commands | `investigate`, `what-if`, `scan`, `compare`, `inspect`, `diagnose`, `export litellm`, `export agentgateway` |
 | Platforms | Linux and macOS, AMD64 and ARM64 |
 | Status | Pre-1.0; see the [changelog](CHANGELOG.md) |
 | License | Apache-2.0 |
 
 - [Native LiteLLM export](docs/NATIVE_EXPORT.md): setup, credentials and connection contract.
+- [agentgateway request logs](docs/AGENTGATEWAY.md): PostgreSQL or completed SQLite snapshots; user, team and session views.
 - [LiteLLM spend exports](examples/litellm-spend/README.md): SQL, periods, groupings and source accounting.
 - [Session-budget review](docs/SESSION_BUDGET.md): single-period recorded totals and cap review.
 - [Cache writes after pauses](docs/CACHE_PAUSES.md): optional single-period write estimates and coverage.
@@ -183,7 +190,7 @@ Guides: [LiteLLM spend](https://llm-measurement.github.io/litellm-spend.html) | 
 - <a id="questions-it-answers"></a><a id="user-and-session-contributors"></a> [Questions and contributor rankings](docs/WORKFLOWS.md#questions-it-answers).
 - <a id="how-it-works"></a><a id="use-your-own-data"></a><a id="reading-the-results"></a> [How summary comparison works](docs/WORKFLOWS.md#how-it-works), [comparison contract](docs/COMPARISON.md) and [investigation contract](docs/INVESTIGATION.md).
 - <a id="built-to-be-checked"></a> [Operations](docs/OPERATIONS.md), [resource measurements](docs/BENCHMARKS.md) and [checks](docs/WORKFLOWS.md#built-to-be-checked).
-- <a id="docs"></a> [FAQ](docs/FAQ.md), [security](SECURITY.md), [release notes](docs/releases/v0.15.0.md) and [release procedure](docs/RELEASING.md).
+- <a id="docs"></a> [FAQ](docs/FAQ.md), [security](SECURITY.md), [release notes](docs/releases/v0.16.0.md) and [release procedure](docs/RELEASING.md).
 
 Questions or feedback: [open an issue](https://github.com/llm-measurement/fleetdiff/issues).
 See [Contributing](CONTRIBUTING.md) for checks and signed, signed-off commits.
