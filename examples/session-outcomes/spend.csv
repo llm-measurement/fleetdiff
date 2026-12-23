@@ -1,0 +1,9 @@
+request_id,call_type,startTime,endTime,session_id,model,prompt_tokens,completion_tokens,total_tokens,spend,gateway_retry_count
+example-context-before,completion,2026-10-06T12:00:00Z,2026-10-06T12:00:01Z,example-outside-before,example-model,10,2,12,10,0
+example-before-a,completion,2026-10-07T12:00:00Z,2026-10-07T12:00:01Z,example-before-accepted,example-model,10,2,12,2,2
+example-before-b,completion,2026-10-07T13:00:00Z,2026-10-07T13:00:01Z,example-before-rejected,example-model,10,2,12,1,0
+example-before-c,completion,2026-10-07T14:00:00Z,2026-10-07T14:00:01Z,example-before-unlabeled,example-model,10,2,12,9,
+example-after-a,completion,2026-10-08T12:00:00Z,2026-10-08T12:00:01Z,example-after-accepted,example-model,10,2,12,4,0
+example-after-b,completion,2026-10-08T13:00:00Z,2026-10-08T13:00:01Z,example-after-rejected,example-model,10,2,12,2,1
+example-after-c,completion,2026-10-08T14:00:00Z,2026-10-08T14:00:01Z,example-after-unlabeled,example-model,10,2,12,10,
+example-context-after,completion,2026-10-09T12:00:00Z,2026-10-09T12:00:01Z,example-outside-after,example-model,10,2,12,20,0

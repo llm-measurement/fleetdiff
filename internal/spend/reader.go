@@ -96,7 +96,7 @@ func allowedColumn(name string) bool {
 }
 
 type spendReadOptions struct {
-	routing, cachePauses bool
+	routing, cachePauses, sessionOutcomes bool
 }
 
 func readerColumn(name string, opts spendReadOptions) bool {
@@ -106,6 +106,8 @@ func readerColumn(name string, opts spendReadOptions) bool {
 	switch name {
 	case "cache_write_5m_input_tokens", "cache_write_1h_input_tokens":
 		return opts.cachePauses
+	case "gateway_retry_count":
+		return opts.sessionOutcomes
 	}
 	return false
 }

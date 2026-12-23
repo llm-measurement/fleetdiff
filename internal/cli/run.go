@@ -57,6 +57,8 @@ Usage:
   fleetdiff investigate --litellm-spend FILE [--before-period DATE --after-period DATE] [options]
   fleetdiff investigate --litellm-spend FILE --session-budget-usd USD [--period DATE]
   fleetdiff investigate --litellm-spend FILE --cache-pauses [--cache-ttl 5m|1h] [--period DATE]
+  fleetdiff investigate --litellm-spend FILE --session-outcomes FILE --period PERIOD
+  fleetdiff investigate --agentgateway-spend FILE --session-outcomes FILE --before-period PERIOD --after-period PERIOD
   fleetdiff compare --before PATH --after PATH --expected PRODUCER,PRODUCER [options]
 
 PATH is one canonical summary JSON file or a directory of summary JSON files.
@@ -101,6 +103,7 @@ Options:
   --scope-agent ID           Investigate one recorded agent (explicit periods)
   --period PERIOD            Single-period session review: UTC date or RFC3339 start/end
   --session-budget-usd USD    Review observed session totals against a supplied cap
+  --session-outcomes FILE     Join session_id,outcome CSV to a local spend export (explicit periods)
   --session-counter-window DURATION  Compare positive-spend spans with this duration (default 1h)
   --cache-pauses              Append a single-period cache-write pause review (file exports only)
   --cache-ttl 5m|1h           Fallback lifetime without a write split; requires --cache-pauses (default 5m)
@@ -133,6 +136,9 @@ func RunWithInput(args []string, in io.Reader, out, errout io.Writer) int {
 // RunWithExporter injects the only database capability. Run and RunWithInput
 // remain offline, including when their callers supply database options.
 func RunWithExporter(ctx context.Context, args []string, in io.Reader, out, errout io.Writer, exporter exportdata.Exporter) int {
+	if sessionOutcomesCommand(args) {
+		return runSessionOutcomes(args, out, errout)
+	}
 	if gatewayCommand(args) {
 		return runGateway(ctx, args, in, out, errout, exporter)
 	}
