@@ -1,0 +1,6 @@
+session_id,outcome
+example-before-accepted,accepted
+example-before-rejected,rejected
+example-after-accepted,accepted
+example-after-rejected,rejected
+example-unmatched,accepted

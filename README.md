@@ -180,6 +180,8 @@ Guides: [LiteLLM spend](https://llm-measurement.github.io/litellm-spend.html) | 
 - [agentgateway request logs](docs/AGENTGATEWAY.md): PostgreSQL or completed SQLite snapshots; user, team and session views.
 - [LiteLLM spend exports](examples/litellm-spend/README.md): SQL, periods, groupings and source accounting.
 - [Session-budget review](docs/SESSION_BUDGET.md): single-period recorded totals and cap review.
+- [Cost per accepted session](docs/SESSION_OUTCOMES.md): planned for v0.17.0;
+  join team outcomes to local LiteLLM or agentgateway exports.
 - [Cache writes after pauses](docs/CACHE_PAUSES.md): optional single-period write estimates and coverage.
 - [Model-mix what-if](docs/WHAT_IF.md): exact re-pricing at dated, tiered prices, with an output-length sensitivity band.
 - <a id="try-it-in-a-minute"></a><a id="did-one-session-account-for-most-of-the-increase"></a> [Single-application and session examples](docs/WORKFLOWS.md#try-it-in-a-minute).

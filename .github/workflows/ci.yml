@@ -34,6 +34,13 @@ jobs:
       - name: Static analysis
         if: runner.os == 'Linux'
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Session outcome complexity and accounting mutations
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          go run github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0 -over 24 \
+            internal/cli/session_outcomes*.go internal/spend/session_outcomes*.go
+          python3 -B scripts/check-session-outcome-mutations.py
       - name: Reproduce published model-mix factors offline
         run: |
           python3 scripts/reproduce-model-mix.py --check
