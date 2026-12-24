@@ -162,10 +162,11 @@ def capture(root, binary, database_url, read_rows):
                    "logging": {"database": {"url": database_url}},
                    "standardAttributes": {"session": 'request.headers["agent-session-id"]'}},
         "frontendPolicies": {"accessLog": {"database": {"llm": "metadata"}}},
-        "binds": [{"port": port, "listeners": [{"routes": [{"backends": [{"ai": {
+        "gateways": {"default": {"port": port, "bindAddress": "127.0.0.1"}},
+        "routes": [{"backends": [{"ai": {
             "name": "mock", "provider": {"openAI": {}},
             "hostOverride": f"127.0.0.1:{server.server_port}",
-            "pathOverride": "/v1/chat/completions"}}]}]}]}],
+            "pathOverride": "/v1/chat/completions"}}]}],
     }
     save(root / "config.json", config)
     clients = []
