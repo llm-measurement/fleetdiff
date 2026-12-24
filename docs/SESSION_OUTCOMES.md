@@ -1,7 +1,7 @@
 # Cost Per Accepted Session
 
 Join your team's session outcomes to a local LiteLLM or agentgateway spend
-export. This opt-in report is intended for fleetdiff v0.17.0. It changes no
+export. This opt-in report is available in fleetdiff v0.17.0. It changes no
 budget or gateway setting.
 
 ```csv

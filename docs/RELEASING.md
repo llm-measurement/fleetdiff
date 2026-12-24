@@ -97,7 +97,7 @@ verify that every advertised version is downloadable. Do not replace immutable t
 or artifacts to correct a failed publication; fix forward with a new version if
 any release content must change.
 
-## After Publishing v0.16.0
+## After Publishing v0.17.0
 
 From an anonymous clone in a fresh directory outside any synced workspace:
 
@@ -106,7 +106,7 @@ From an anonymous clone in a fresh directory outside any synced workspace:
    [OPERATIONS](OPERATIONS.md#install-and-verify). Confirm the signed tag and
    recorded build revision match the approved commit.
 2. Run the README's verified installer into a new directory. Confirm the native
-   executable reports `v0.16.0`, then run the packaged-binary tests above.
+   executable reports `v0.17.0`, then run the packaged-binary tests above.
 3. Set `FLEETDIFF_BIN` to that freshly installed executable and run the exact
    [pinned database test](../examples/litellm-spend/TESTING.md#pinned-database-integration).
    It exercises the real pinned writer, a SELECT-only SQL export and the released
@@ -166,6 +166,10 @@ From an anonymous clone in a fresh directory outside any synced workspace:
     user-grouped report with the checked expected output, and run
     `TestReleaseBinaryAgentGatewaySample`. Verify the cut stream remains missing
     spend and recorded retry counters never multiply request cost.
+15. Run the [session outcome sample](../examples/session-outcomes/README.md)
+    for both LiteLLM and agentgateway. Check the accepted/rejected spend,
+    acceptance rate, missing outcomes and keyed identities in text and JSON.
+    `TestReleaseBinarySessionOutcomes` exercises both inputs and hash modes.
 
 The manually dispatched `public-install.yml` workflow performs a separate
 anonymous tag clone with fresh Go, Docker and GitHub CLI caches on hosted Linux.

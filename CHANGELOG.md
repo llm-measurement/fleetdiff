@@ -4,6 +4,10 @@ Notable user-visible changes are recorded here, newest first.
 
 ## [Unreleased]
 
+## [0.17.0]
+
+See the [release notes](docs/releases/v0.17.0.md).
+
 - Add opt-in cost per accepted session from local LiteLLM and agentgateway
   exports joined to a private `session_id,outcome` CSV. Report accepted plus
   rejected eligible spend per accepted session, acceptance rate and rejected
