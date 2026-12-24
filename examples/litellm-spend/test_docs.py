@@ -11,7 +11,7 @@ from test_spend import WRITER_OBSERVATIONS
 
 
 ROOT = Path(__file__).resolve().parents[2]
-README_RELEASE = "v0.16.0"
+README_RELEASE = "v0.17.0"
 LANGFUSE_FIXTURE_RELEASE = "v0.14.0"
 
 
