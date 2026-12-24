@@ -348,14 +348,17 @@ class GatewayNativeTests(unittest.TestCase):
         directory = root / ("export-" + fmt)
         start = datetime.now(timezone.utc).date() - timedelta(days=1)
         args = [str(self.cli), "export", "agentgateway", "--out", str(directory),
-                "--from", str(start), "--to", str(start + timedelta(days=3)), "--format", fmt]
+                "--from", str(start), "--to", datetime.now(timezone.utc).isoformat(), "--format", fmt]
         env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(root)}
         if snapshot:
             args.extend(("--agentgateway-sqlite", str(snapshot)))
         else:
             env["FLEETDIFF_AGENTGATEWAY_DATABASE_URL"] = url
         result = spend.run(args, env=env)
-        spend.require(result.returncode == 0, "native database export failed")
+        save(root / ("export-" + fmt + "-result.json"), {
+            "command": args, "returncode": result.returncode,
+            "stdout": result.stdout.decode(errors="replace"), "stderr": result.stderr.decode(errors="replace")})
+        spend.require(result.returncode == 0, "native database export failed: " + result.stderr.decode(errors="replace"))
         text = (directory / ("spend." + fmt)).read_text()
         self.assertNotIn("synthetic refusal", text)
         for row in rows:
