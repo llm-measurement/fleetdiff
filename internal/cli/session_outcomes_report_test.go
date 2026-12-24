@@ -46,9 +46,14 @@ func TestSessionOutcomeCLIExclusionsAndMixedModels(t *testing.T) {
 			} else {
 				for _, want := range []string{
 					"mixed (including unknown model evidence)", "Missing recorded spend: 2", "Invalid recorded spend: 2",
-					"Clipped sessions: 2", "Possibly clipped sessions: 0", "excluded sessions: 4 (each excluded once)",
+					"Cross-period sessions (not excluded for crossing alone): 2", "Possibly clipped sessions: 0", "excluded sessions: 3 (each excluded once)",
 					"Sessions with missing model evidence: 1", "Zero recorded spend rows, origin unknown: 1",
-					"Exclusion counts can overlap", "Cost per accepted session: $2.00",
+					"Exclusion counts can overlap", "Cost per accepted session: $1.33",
+					"Acceptance rate: 75.00% (3 accepted of 4 eligible sessions)",
+					"Excluded sessions with outcomes: 2 accepted; 0 rejected; known spend: $2.00",
+					"All owned sessions with outcomes: 5 accepted; 1 rejected; known spend: $6.00",
+					"Cost per accepted session, including exclusions: at least $1.20",
+					"1 sessions missing spend; 1 invalid",
 				} {
 					if !strings.Contains(out.String(), want) {
 						t.Fatalf("missing coverage or model line %q", want)
@@ -67,30 +72,53 @@ func assertSessionOutcomeExclusions(t *testing.T, data []byte) {
 	}
 	window := report.Windows[0]
 	c, m := window.Coverage, window.Cohort
-	if c.Sessions != 7 || c.ExcludedSessions != 4 || c.MissingOutcomes != 1 {
+	if c != (spend.SessionOutcomeCoverage{
+		Sessions: 7, ExcludedSessions: 3, MissingOutcomes: 1, MissingSpend: 2, InvalidSpend: 2,
+		CrossesPeriodEnd: 2, MissingModelSessions: 1, ZeroSpendRows: 1,
+	}) {
 		t.Fatalf("whole-session or overlapping exclusions changed: %+v", c)
 	}
-	if c.MissingSpend != 2 || c.InvalidSpend != 2 || c.Clipped != 2 {
-		t.Fatalf("whole-session or overlapping exclusions changed: %+v", c)
-	}
-	if c.MissingModelSessions != 1 || c.ZeroSpendRows != 1 || m.EligibleSessions != 3 || m.AcceptedSessions != 2 {
+	if m.EligibleSessions != 4 || m.AcceptedSessions != 3 || m.RejectedSessions != 1 ||
+		m.AcceptancePercent == nil || *m.AcceptancePercent != 75 {
 		t.Fatal("missing model or explicit zero erased otherwise known spend")
 	}
-	if m.RecordedSpendUSD == nil || m.CostPerAcceptedSessionUSD == nil {
-		t.Fatal("eligible cohort lost money")
-	}
-	if *m.RecordedSpendUSD != "4" || *m.CostPerAcceptedSessionUSD != "2" {
-		t.Fatal("incomplete session subtotal entered headline")
-	}
+	assertSessionOutcomeMoneyValue(t, m.RecordedSpendUSD, "4")
+	assertSessionOutcomeMoneyValue(t, m.NeverAcceptedSpendUSD, "1")
+	assertSessionOutcomeMoneyValue(t, m.CostPerAcceptedSessionUSD, "1.333333333333")
 	if len(window.Models) != 2 || !window.Models[1].Mixed || window.Models[1].Alias != "mixed" {
 		t.Fatal("nonuniform or missing models must stay in explicit mixed bucket")
 	}
-	if window.Models[1].Metrics.EligibleSessions != 2 {
-		t.Fatal("nonuniform or missing models must stay in explicit mixed bucket")
+	for index, model := range window.Models {
+		metrics := model.Metrics
+		if metrics.EligibleSessions != 2 || metrics.AcceptedSessions != uint64(index+1) ||
+			metrics.RejectedSessions != uint64(1-index) || metrics.AcceptancePercent == nil ||
+			*metrics.AcceptancePercent != []float64{50, 100}[index] {
+			t.Fatal("cross-period zero and mixed evidence must enter their correct model cohorts", model)
+		}
+		assertSessionOutcomeMoneyValue(t, metrics.RecordedSpendUSD, []string{"1", "3"}[index])
+		assertSessionOutcomeMoneyValue(t, metrics.NeverAcceptedSpendUSD, []string{"1", "0"}[index])
+		assertSessionOutcomeMoneyValue(t, metrics.CostPerAcceptedSessionUSD, []string{"1", "1.5"}[index])
 	}
+	assertSessionOutcomeExcludedPopulation(t, window)
 	if report.Windows[1].Coverage.Sessions != 3 {
 		t.Fatal("cross-period session was counted again after its first call")
 	}
+}
+
+func assertSessionOutcomeExcludedPopulation(t *testing.T, window spend.SessionOutcomeWindow) {
+	t.Helper()
+	excluded := window.ExcludedOutcomes
+	if excluded.AcceptedSessions != 2 || excluded.RejectedSessions != 0 || excluded.MissingSpend != 1 || excluded.InvalidSpend != 1 {
+		t.Fatal("excluded outcome population included an unlabeled session or lost labeled spend gaps", excluded)
+	}
+	assertSessionOutcomeMoneyValue(t, excluded.KnownSpendUSD, "2")
+	floor := window.AllOutcomesFloor
+	if floor == nil || floor.Population.AcceptedSessions != 5 || floor.Population.RejectedSessions != 1 ||
+		floor.Population.MissingSpend != 1 || floor.Population.InvalidSpend != 1 {
+		t.Fatal("all-outcomes floor must include eligible and excluded labeled sessions only", floor)
+	}
+	assertSessionOutcomeMoneyValue(t, floor.Population.KnownSpendUSD, "6")
+	assertSessionOutcomeMoneyValue(t, floor.CostPerAcceptedAtLeastUSD, "1.2")
 }
 
 func TestSessionOutcomeCLIBoundaryWindowIsDescriptive(t *testing.T) {
@@ -206,7 +234,7 @@ func TestSessionOutcomeCLIUnownedClippingIsSeparate(t *testing.T) {
 				for _, want := range []string{
 					"Owned sessions: 3; excluded sessions: 1 (each excluded once)",
 					"Unowned clipped sessions: 1 (owned outside this period; outside owned counts and headline cohort)",
-					"Clipped sessions: 0",
+					"Cross-period sessions (not excluded for crossing alone): 0",
 				} {
 					if strings.Count(out.String(), want) != windows {
 						t.Fatalf("unowned coverage changed owned counts or lost its separate line: %q", want)
@@ -228,7 +256,7 @@ func assertSessionOutcomeUnownedCoverage(t *testing.T, data []byte) {
 		if coverage.UnownedClipped != 1 || coverage.Sessions != 3 || coverage.ExcludedSessions != 1 {
 			t.Fatal("unowned intersecting session must count once and remain separate from owned sessions")
 		}
-		if coverage.Clipped != 0 || coverage.PossiblyClipped != 0 {
+		if coverage.CrossesPeriodEnd != 0 || coverage.PossiblyClipped != 0 {
 			t.Fatal("unowned clipping must not change owned clipping counts")
 		}
 	}

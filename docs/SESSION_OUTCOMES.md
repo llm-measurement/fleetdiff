@@ -12,6 +12,8 @@ example-session-b,rejected
 
 Use exactly these two columns. Identical duplicate outcomes coalesce;
 conflicting outcomes, unknown labels and empty session IDs refuse the report.
+A UTF-8 byte-order mark is allowed at the start of the CSV. Session IDs must
+not have leading or trailing whitespace; they are never silently trimmed.
 The unit is a session, not a task or provider attempt. Within one supplied
 export, the session ID alone identifies a session.
 
@@ -33,8 +35,11 @@ fleetdiff investigate --agentgateway-spend spend.csv \
 Periods are UTC dates or RFC3339 start/end intervals with an exclusive end.
 A two-period comparison needs equal durations, no overlap and completed
 periods. A session belongs to its first observed call's period; it is never
-moved to a later period to improve coverage. The report counts boundary cuts
-separately and excludes them from the headline. Sessions owned before a period
+moved to a later period to improve coverage. A session may run beyond that
+period's end: include its full recorded spend when the export has context
+after its last request ends. Crossing the selected end alone does not exclude
+it. Without that later context, the session is possibly cut off by the export
+and excluded from the headline. Sessions owned before a period
 but with an observed call or request interval inside it have a separate
 unowned-clipped coverage count; their spend never moves into that period.
 
@@ -49,14 +54,16 @@ cannot recover requests absent from the export.
 ## Read The Scorecard
 
 Every headline uses the same eligible cohort: sessions with an outcome,
-complete valid recorded spend, and no known or possible boundary cut.
+complete valid recorded spend, and no possible export-edge cut.
 
 | Metric | Meaning |
 | --- | --- |
 | Cost per accepted session | Recorded spend on accepted **and rejected** eligible sessions, divided by accepted sessions |
 | Acceptance rate | Accepted sessions divided by all eligible sessions, reported alongside cost |
 | Rejected (never accepted) spend | Recorded spend on explicitly rejected eligible sessions |
-| Coverage | Missing outcomes, unmatched outcomes, missing/invalid spend and boundary cuts, each named separately |
+| Coverage | Missing outcomes, unmatched outcomes, missing/invalid spend and possible export-edge cuts, each named separately; cross-period sessions are informational, not automatically excluded |
+| Excluded outcomes | Accepted and rejected counts and known spend on excluded sessions with an outcome, even when some costs are missing |
+| At least cost floor | When costs are missing or invalid: known spend on **every** owned session with an outcome, divided by **all** accepted sessions, including excluded sessions |
 
 No accepted sessions means no cost-per-accepted ratio. No eligible sessions
 means no acceptance rate or money subtotal. A recorded zero remains a recorded
@@ -67,6 +74,16 @@ Exclusion counts can overlap: a session missing both spend and its outcome is
 counted in both coverage rows but excluded only once. An outcome without a
 session is checked against the entire context export, not just the selected
 period. A missing outcome is never treated as rejection.
+
+The floor is a separate population from the headline, not a replacement for
+it. Its numerator includes known spend on excluded accepted **and rejected**
+sessions; unknown and invalid amounts contribute no known spend, not an
+assumed free call. Its denominator includes accepted sessions with missing
+costs or possible cuts, but not unmatched outcomes or sessions owned outside
+the period. No acceptances means no floor ratio. The floor is rounded downward
+if it repeats, never upward. It covers the observed, outcome-labeled sessions,
+not requests absent from the export, provider invoices or future work. Compare
+the exclusion counts before interpreting a change in the headline metric.
 
 The one-hour file-edge warning is a heuristic, not a session timeout or a
 claim that no unseen requests exist. `--session-counter-window` changes that

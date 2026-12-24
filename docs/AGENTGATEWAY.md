@@ -169,6 +169,29 @@ are not zero, and session IDs do not establish task acceptance.
 Missing price configuration can leave `cost` null; no recorded-price coverage
 is claimed for such rows.
 
+### Interrupted Response Costs After v0.16.0
+
+agentgateway 1.8.1 can store zero cost for a response cut before usage arrives.
+The export correction after v0.16.0 leaves `spend` blank (JSONL null) when **all**
+of these hold: HTTP status is 200-299, `error` is nonnull (including an empty
+string), and `input_tokens`, `output_tokens`, and `total_tokens` are all NULL.
+It still exports `status=failure`; error text never crosses the projection.
+Partial usage is deliberately preserved: any one nonnull token field, including
+an explicit zero, keeps the recorded cost. A zero on a 400, 429, or 500 refusal
+also stays zero. Missing source cost stays missing.
+
+Compared with v0.16.0, re-exporting affected zero-cost rows increases missing-cost
+counts without changing recorded-spend totals. This rule does not reconstruct
+provider charges or infer interruptions from absent tokens alone.
+
+A native v1.8.1 SQLite probe with a TCP client reset after the first response
+body recorded HTTP 200, **NULL error**, three NULL usage fields, and cost zero;
+the provider observed its upstream connection close without sending usage.
+Under the narrow rule above that row remains `success` with recorded spend zero.
+It is not evidence of a completed response or free provider work. The hosted
+native lane records and checks the same scenario separately for PostgreSQL;
+its artifacts, not synthetic fixtures, establish the runtime result for that DB.
+
 Schema references: [Postgres producer](https://github.com/agentgateway/agentgateway/blob/v1.8.1/crates/agentgateway/src/telemetry/log_store/postgres.rs),
 [SQLite read transactions](https://www.sqlite.org/lang_transaction.html),
 [SQLite consistent snapshots](https://www.sqlite.org/lang_vacuum.html),
@@ -178,7 +201,9 @@ Schema references: [Postgres producer](https://github.com/agentgateway/agentgate
 
 `examples/litellm-spend/test_agentgateway_sample.py` uses the existing Python
 discovery lane. It checks the exact synthetic rows, NULLs, retry markers and
-snapshot commands. With `FLEETDIFF_BIN` set to the lane's own built binary, it
+snapshot commands. Its cut row has synthetic NULL cost so the public v0.16.0
+installer example stays compatible; it does not reproduce native stored zero.
+With `FLEETDIFF_BIN` set to the lane's own built binary, it
 also checks the complete expected report, JSON accounting and private aliases.
 `TestReleaseBinaryAgentGatewaySample` reuses those checks with
 `FLEETDIFF_RELEASE_BINARY` set to the unpacked archive's executable. SQLite is
@@ -194,7 +219,7 @@ snapshot preservation. Private opt-in native-copy tests use
 snapshots are opened as SQLite.
 
 `examples/litellm-spend/test_agentgateway_export.py` is discovered by the existing
-Linux pinned-Postgres writer lane, without a new image or CI/checksum edit. It
+Linux pinned-Postgres writer lane, without a new image. It
 composes the existing network-none Postgres fixture and read-only executable
 mount to exercise v1.8.1 schema types, restricted column grants, denied payload
 access, large forbidden attributes, owner-only credentials, and a concurrent
@@ -202,3 +227,34 @@ mutation under a checked read-only repeatable-read snapshot. It is skipped
 unless both existing Docker/Linux-binary opt-in variables are supplied. The
 test itself does not qualify an actual gateway writer, remote TLS deployment,
 provider billing, or task outcomes.
+
+`scripts/check-agentgateway-native.sh` runs
+`examples/litellm-spend/test_agentgateway_native.py` in a separate required Linux
+source job and against the unpacked Linux amd64 release binary. The published
+installer lane also runs it when the cloned release contains the script; older
+releases are not retroactively required to provide it. The script downloads the
+released v1.8.1 Linux amd64 executable and verifies SHA-256
+`69ed119d794b772eaeab84e7384043a8557c3b336c7a1988284ad682549bb191`.
+It reuses the pinned PostgreSQL image; the test fixture publishes only an
+ephemeral loopback port. A loopback mock provider sends real HTTP/SSE through
+the native gateway; neither database's request rows are inserted by the test.
+
+For **each database**, seven native requests cover a finished priced stream,
+an upstream cut after three chunks, a client reset after response-body receipt,
+400/429/500 refusals, and a finished unpriced model. The native gateway creates
+the schema and writes all rows. SQLite is exported from a completed snapshot;
+PostgreSQL uses a restricted reader and checks CSV and JSONL. Assertions cover
+the actual status, error, token and cost fields, exported missing versus zero
+cost, upstream cancellation, and unchanged source rows. Partial-usage and 2xx
+boundary cases additionally run through the synthetic SQLite/PostgreSQL tests.
+
+Set `FLEETDIFF_AGENTGATEWAY_NATIVE=1`, `FLEETDIFF_AGENTGATEWAY_BIN`,
+`FLEETDIFF_BIN` (or `FLEETDIFF_RELEASE_BINARY`), and
+`FLEETDIFF_AGENTGATEWAY_EVIDENCE` to run the test directly. Once enabled, missing
+binaries, wrong checksum/version/platform, SQLite, Docker, or the pinned image
+are errors, never skips. Hosted artifacts contain `runtime.json`, each DB's
+`native-records.json`, `client-observations.json`, `provider-observations.json`,
+gateway configuration/logs, and canonical exports, also on assertion failure.
+An added hook is not a passing runtime qualification: inspect both database
+artifacts from the hosted run. These local mock-provider tests do not measure
+provider billing, production cancellation behavior, or remote database TLS.

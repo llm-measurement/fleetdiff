@@ -62,6 +62,7 @@ func renderSessionOutcomes(out io.Writer, report spend.SessionOutcomeReport) {
 			window.Period.Start.Format(time.RFC3339Nano), window.Period.End.Format(time.RFC3339Nano))
 		renderSessionOutcomeMetrics(out, window.Cohort, cohortMoney[i])
 		renderSessionOutcomeCoverage(out, window.Coverage)
+		renderSessionOutcomePopulation(out, window)
 		fmt.Fprintln(out, "By uniform recorded model")
 		for _, model := range window.Models {
 			name := model.Alias
@@ -150,7 +151,7 @@ func renderSessionOutcomeCoverage(out io.Writer, coverage spend.SessionOutcomeCo
 		n     uint64
 	}{
 		{"Missing outcomes", coverage.MissingOutcomes}, {"Missing recorded spend", coverage.MissingSpend},
-		{"Invalid recorded spend", coverage.InvalidSpend}, {"Clipped sessions", coverage.Clipped},
+		{"Invalid recorded spend", coverage.InvalidSpend}, {"Cross-period sessions (not excluded for crossing alone)", coverage.CrossesPeriodEnd},
 		{"Possibly clipped sessions", coverage.PossiblyClipped},
 		{"Sessions with missing model evidence", coverage.MissingModelSessions},
 		{"Zero recorded spend rows, origin unknown", coverage.ZeroSpendRows},

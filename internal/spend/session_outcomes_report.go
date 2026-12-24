@@ -19,11 +19,12 @@ type sessionOutcomeMetricBuilder struct {
 }
 
 type sessionOutcomeWindowBuilder struct {
-	window           SessionOutcomeWindow
-	cohort           sessionOutcomeMetricBuilder
-	models           map[[32]byte]*sessionOutcomeMetricBuilder
-	mixed            sessionOutcomeMetricBuilder
-	intersectionMask uint8
+	window            SessionOutcomeWindow
+	cohort            sessionOutcomeMetricBuilder
+	models            map[[32]byte]*sessionOutcomeMetricBuilder
+	mixed             sessionOutcomeMetricBuilder
+	excluded, labeled sessionOutcomePopulationBuilder
+	intersectionMask  uint8
 }
 
 func (input *sessionOutcomeInput) report(opts SessionOutcomeOptions, mode string) (SessionOutcomeReport, error) {
@@ -67,8 +68,10 @@ func (builder *sessionOutcomeWindowBuilder) collect(input *sessionOutcomeInput, 
 			continue
 		}
 		label := input.labels.values[id]
-		clipped, possible := state.clipping(builder.window.Period, input, opts)
-		if !builder.window.Coverage.include(state, label, clipped, possible) {
+		crosses, possible := state.clipping(builder.window.Period, input, opts)
+		builder.labeled.add(state, label)
+		if !builder.window.Coverage.include(state, label, crosses, possible) {
+			builder.excluded.add(state, label)
 			continue
 		}
 		if err := builder.cohort.add(state, label); err != nil {
@@ -92,16 +95,19 @@ func (builder *sessionOutcomeWindowBuilder) collect(input *sessionOutcomeInput, 
 func (state *sessionOutcomeState) clipping(
 	period Period, input *sessionOutcomeInput, opts SessionOutcomeOptions,
 ) (bool, bool) {
-	clipped := !period.contains(state.last) || state.end.After(period.End)
+	crosses := !period.contains(state.last) || state.end.After(period.End)
 	// Context beyond an edge defeats this heuristic at that edge, not the
 	// fundamental uncertainty about whether the export contains every request.
 	nearStart := !input.first.Before(period.Start) && state.first.Sub(period.Start) <= opts.BoundaryWindow
 	nearEnd := input.last.Before(period.End) && period.End.Sub(state.last) <= opts.BoundaryWindow
-	return clipped, !clipped && (nearStart || nearEnd)
+	if crosses {
+		nearEnd = !input.last.After(state.end)
+	}
+	return crosses, nearStart || nearEnd
 }
 
 func (coverage *SessionOutcomeCoverage) include(
-	state *sessionOutcomeState, label sessionOutcome, clipped, possible bool,
+	state *sessionOutcomeState, label sessionOutcome, crosses, possible bool,
 ) bool {
 	coverage.Sessions++
 	coverage.ZeroSpendRows += state.zeroSpendRows
@@ -121,9 +127,8 @@ func (coverage *SessionOutcomeCoverage) include(
 		coverage.InvalidSpend++
 		excluded = true
 	}
-	if clipped {
-		coverage.Clipped++
-		excluded = true
+	if crosses {
+		coverage.CrossesPeriodEnd++
 	}
 	if possible {
 		coverage.PossiblyClipped++
@@ -197,6 +202,8 @@ func sessionOutcomeRatioText(spend *big.Rat, accepted uint64) string {
 
 func (builder *sessionOutcomeWindowBuilder) finish(aliases map[[32]byte]int, showHashes bool) SessionOutcomeWindow {
 	builder.window.Cohort = builder.cohort.finish()
+	builder.window.ExcludedOutcomes = builder.excluded.finish()
+	builder.window.AllOutcomesFloor = builder.labeled.floor()
 	ids := make([][32]byte, 0, len(builder.models))
 	for id := range builder.models {
 		ids = append(ids, id)

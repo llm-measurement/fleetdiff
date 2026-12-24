@@ -110,3 +110,22 @@ jobs:
           docker pull ghcr.io/berriai/litellm@sha256:625981c83410a3ea68eb0697590a57ec1d764d634514d54fa5db0591077ee839
           docker pull postgres@sha256:3645570cccdfa447589da9f57dd740faa29b30938e861289a5574b6ca6b03826
           python3 -B -m unittest discover -s examples/litellm-spend -p 'test_*.py' -v
+      - name: Native agentgateway cut and hangup through the published binary
+        if: hashFiles('source/scripts/check-agentgateway-native.sh') != ''
+        working-directory: source
+        timeout-minutes: 10
+        run: sh scripts/check-agentgateway-native.sh
+      - name: Check for published native evidence
+        if: always()
+        id: native-evidence
+        run: |
+          if test -f "$RUNNER_TEMP/agentgateway-native-evidence/runtime.json"; then
+            printf 'present=true\n' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Preserve published native writer and export evidence
+        if: always() && steps.native-evidence.outputs.present == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agentgateway-native-published
+          path: ${{ runner.temp }}/agentgateway-native-evidence
+          if-no-files-found: error

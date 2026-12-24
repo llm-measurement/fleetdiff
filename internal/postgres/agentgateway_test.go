@@ -43,7 +43,7 @@ func sqliteFixture(t *testing.T) string {
 	sql := `CREATE TABLE request_logs (id TEXT PRIMARY KEY, started_at TEXT NOT NULL, completed_at TEXT NOT NULL, http_status INTEGER, error TEXT, gen_ai_operation_name TEXT, gen_ai_provider_name TEXT, gen_ai_request_model TEXT, gen_ai_response_model TEXT, input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER, cost REAL, agentgateway_user TEXT, agentgateway_group TEXT, attributes_json TEXT NOT NULL, cache_read_input_tokens INTEGER, cache_creation_input_tokens INTEGER, reasoning_tokens INTEGER);
 CREATE VIEW request_log_payloads AS SELECT json_extract('PAYLOAD_MUST_NOT_BE_READ','$');
 INSERT INTO request_logs VALUES ('first','2026-10-07T01:00:00.000001+00:00','2026-10-07T01:00:01Z',200,NULL,'chat','openai','route-private','served-private',11,3,14,0.125,'USER_PRIVATE','TEAM_PRIVATE','{"agentgateway.session":"SESSION_PRIVATE","agw.ai.original_model":"ORIGINAL_PRIVATE","retry.attempt":2,"prompt":"PROMPT_MUST_NOT_LEAK"}',NULL,NULL,NULL);
-INSERT INTO request_logs VALUES ('cut','2026-10-08T01:00:00Z','2026-10-08T01:00:01Z',200,'ERROR_MUST_NOT_LEAK','chat','openai','route-private','served-private',NULL,NULL,NULL,NULL,'USER_PRIVATE','TEAM_PRIVATE','{"agentgateway.session":"SESSION_PRIVATE"}',NULL,NULL,NULL);
+INSERT INTO request_logs VALUES ('cut','2026-10-08T01:00:00Z','2026-10-08T01:00:01Z',200,'ERROR_MUST_NOT_LEAK','chat','openai','route-private','served-private',NULL,NULL,NULL,0,'USER_PRIVATE','TEAM_PRIVATE','{"agentgateway.session":"SESSION_PRIVATE"}',NULL,NULL,NULL);
 INSERT INTO request_logs VALUES ('unknown','2026-10-08T02:00:00Z','2026-10-08T02:00:01Z',NULL,NULL,'chat','openai','route-private',NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{"agentgateway.session":{},"agw.ai.original_model":[],"retry.attempt":false}',NULL,NULL,NULL);
 `
 	cmd := process.Command("sqlite3", "-batch", path)
@@ -427,7 +427,7 @@ func TestGatewaySQLiteNumericRoundTrip(t *testing.T) {
 	}
 	o := gatewayOptions(t, "")
 	q, err := gatewayQuery(o, false)
-	if err != nil || !strings.Contains(q, "cost AS spend") || strings.Contains(q, "printf(") {
+	if err != nil || !strings.Contains(q, "ELSE cost END AS spend") || strings.Contains(q, "printf(") {
 		t.Fatal("PostgreSQL cost projection changed")
 	}
 	for _, invalid := range []string{"'not-a-number'", "X'3132'"} {

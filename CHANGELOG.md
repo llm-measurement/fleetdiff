@@ -10,6 +10,16 @@ Notable user-visible changes are recorded here, newest first.
   spend, with separate missing-outcome/spend and period-edge coverage. Keep
   identities keyed and retries recorded-only, never a cost multiplier. See the
   [session outcome guide](docs/SESSION_OUTCOMES.md).
+- Include complete cross-period sessions in their first-call period when the
+  export has later context. Disclose excluded accepted/rejected sessions and
+  their known spend, plus an explicitly labeled "at least" floor across all
+  outcome-labeled sessions when costs are missing. Accept a UTF-8 BOM in the
+  outcomes CSV; refuse padded session IDs rather than silently mismatching them.
+- Leave agentgateway export cost blank for a 2xx request with an error and
+  missing usage, including interrupted streams, instead of presenting the
+  stored zero as a known charge. v0.16.0 also had the old rule; regenerate
+  affected canonical exports with the corrected exporter. This does not price
+  missing provider usage or turn gateway rows into physical attempts.
 
 ## [0.16.0]
 
