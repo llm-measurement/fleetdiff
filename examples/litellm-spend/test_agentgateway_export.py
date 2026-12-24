@@ -61,7 +61,7 @@ FROM (VALUES
  ('first','2026-10-07T01:00:00.000001Z'::timestamptz,NULL::text,'openai','claude-sonnet-5-5',11::bigint,14::bigint,0.125::float8,0,NULL::bigint,1::bigint),
  ('messages','2026-10-08T01:00:00Z',NULL,'anthropic','claude-sonnet-5-5',18,21,NULL,0,2,NULL),
  ('retry','2026-10-08T02:00:00Z',NULL,'openai','claude-sonnet-5-5',11,14,0.25,2,NULL,1),
- ('cut','2026-10-08T03:00:00Z','SENTINEL_ERROR','openai','claude-sonnet-5-5',NULL,NULL,NULL,0,NULL,NULL),
+ ('cut','2026-10-08T03:00:00Z','SENTINEL_ERROR','openai','claude-sonnet-5-5',NULL,NULL,0,0,NULL,NULL),
  ('no-served','2026-10-08T04:00:00Z',NULL,'openai',NULL,11,14,NULL,0,NULL,1)
 ) AS fixture(id,at,error,provider,model,input,total,cost,retry,cache_write,reason);
 UPDATE request_logs SET output_tokens=NULL WHERE id='cut';
@@ -145,6 +145,7 @@ class GatewayPostgresTests(unittest.TestCase):
                       "inclusive native counts were recomposed")
         spend.require(by_id["first"]["cache_write_input_tokens"] == "" and
                       by_id["cut"]["status"] == "failure" and
+                      by_id["cut"]["spend"] == "" and
                       by_id["cut"]["total_tokens"] == "" and
                       by_id["no-served"]["model"] == "" and
                       "api_key" not in by_id["first"] and
@@ -158,6 +159,32 @@ class GatewayPostgresTests(unittest.TestCase):
         spend.assert_private(result)
         spend.require(result.returncode != 0 and not result.stdout,
                       "unsafe credential file was accepted")
+
+    def test_interrupted_cost_predicate_csv_and_jsonl(self):
+        cases = [
+            (200, "'error'", "NULL,NULL,NULL", "0", None),
+            (204, "''", "NULL,NULL,NULL", "0", None),
+            (299, "'error'", "NULL,NULL,NULL", "0.125", None),
+            (200, "'error'", "NULL,NULL,NULL", "NULL", None),
+            (200, "NULL", "NULL,NULL,NULL", "0", 0),
+            *[(status, "'error'", "NULL,NULL,NULL", "0", 0)
+              for status in (199, 300, 400, 429, 500, "NULL")],
+            *[(200, "'error'", usage, "0.125", 0.125)
+              for usage in ("0,NULL,NULL", "NULL,0,NULL", "NULL,NULL,0")],
+            (200, "'error'", "0,0,0", "0", 0),
+        ]
+        for status, error, usage, cost, expected in cases:
+            with self.subTest(status=status, error=error, usage=usage, cost=cost):
+                spend.psql(self.db, data=(f"UPDATE request_logs SET http_status={status},"
+                    f"error={error},(input_tokens,output_tokens,total_tokens)=({usage}),"
+                    f"cost={cost} WHERE id='cut';").encode())
+                for fmt in ("csv", "jsonl"):
+                    data = self.exported(fmt)
+                    rows = (list(csv.DictReader(io.StringIO(data.decode()))) if fmt == "csv"
+                            else [json.loads(line) for line in data.splitlines()])
+                    row = next(row for row in rows if row["request_id"] == "cut")
+                    actual = row["spend"]
+                    self.assertEqual(None if actual in (None, "") else float(actual), expected)
 
     def test_repeatable_read_read_only_snapshot_during_mutation(self):
         key = 730019

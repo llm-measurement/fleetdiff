@@ -60,7 +60,7 @@ func TestSessionOutcomesStrictCSVAndPrivateErrors(t *testing.T) {
 
 func TestSessionOutcomesLiteralIDsAndDuplicateCoalescing(t *testing.T) {
 	key := []byte("test-only-outcome-key")
-	body := "outcome,session_id\naccepted,\" A \"\naccepted,\" A \"\nrejected,A\naccepted,a\naccepted,\"comma,line\nidentity\"\n"
+	body := "outcome,session_id\naccepted,\"A B\"\naccepted,\"A B\"\nrejected,A\naccepted,a\naccepted,\"comma,line\nidentity\"\n"
 	labels, err := readSessionOutcomeLabels(writeOutcomeCSV(t, body), key)
 	if err != nil {
 		t.Fatal(err)
@@ -68,11 +68,14 @@ func TestSessionOutcomesLiteralIDsAndDuplicateCoalescing(t *testing.T) {
 	if len(labels.values) != 4 {
 		t.Fatal(len(labels.values))
 	}
-	if labels.values[requestDigest(key, "session-budget/session\x00 A ")] != outcomeAccepted {
+	if labels.values[requestDigest(key, "session-budget/session\x00A B")] != outcomeAccepted {
 		t.Fatal("literal ID changed")
 	}
 	if labels.values[sessionOutcomeID(key, "A")] != outcomeRejected {
-		t.Fatal("case/space normalization")
+		t.Fatal("case normalization")
+	}
+	if labels.values[sessionOutcomeID(key, "a")] != outcomeAccepted {
+		t.Fatal("case-distinct ID lost")
 	}
 	if labels.values[sessionOutcomeID(key, "comma,line\nidentity")] != outcomeAccepted {
 		t.Fatal("CSV decoding")

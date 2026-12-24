@@ -33,10 +33,29 @@ type SessionOutcomeReport struct {
 
 // SessionOutcomeWindow owns sessions whose first observed call starts in Period.
 type SessionOutcomeWindow struct {
-	Period   Period                 `json:"period"`
-	Coverage SessionOutcomeCoverage `json:"coverage"`
-	Cohort   SessionOutcomeMetrics  `json:"cohort"`
-	Models   []SessionOutcomeModel  `json:"models"`
+	Period           Period                   `json:"period"`
+	Coverage         SessionOutcomeCoverage   `json:"coverage"`
+	Cohort           SessionOutcomeMetrics    `json:"cohort"`
+	ExcludedOutcomes SessionOutcomePopulation `json:"excluded_outcomes"`
+	AllOutcomesFloor *SessionOutcomeCostFloor `json:"all_outcomes_floor"`
+	Models           []SessionOutcomeModel    `json:"models"`
+}
+
+// SessionOutcomePopulation retains known spend even when a session is excluded.
+// It includes only outcome-labeled sessions owned by the selected period.
+type SessionOutcomePopulation struct {
+	AcceptedSessions uint64  `json:"accepted_sessions"`
+	RejectedSessions uint64  `json:"rejected_sessions"`
+	MissingSpend     uint64  `json:"missing_spend_sessions"`
+	InvalidSpend     uint64  `json:"invalid_spend_sessions"`
+	KnownSpendUSD    *string `json:"known_spend_usd"`
+}
+
+// SessionOutcomeCostFloor divides all known outcome-labeled spend by all accepted
+// sessions, including excluded sessions. It is not an estimate of missing cost.
+type SessionOutcomeCostFloor struct {
+	Population                SessionOutcomePopulation `json:"population"`
+	CostPerAcceptedAtLeastUSD *string                  `json:"cost_per_accepted_at_least_usd"`
 }
 
 // SessionOutcomeCoverage contains marginal session counts; reasons can overlap.
@@ -46,7 +65,7 @@ type SessionOutcomeCoverage struct {
 	MissingOutcomes  uint64 `json:"missing_outcomes"`
 	MissingSpend     uint64 `json:"missing_spend"`
 	InvalidSpend     uint64 `json:"invalid_spend"`
-	Clipped          uint64 `json:"clipped"`
+	CrossesPeriodEnd uint64 `json:"crosses_period_end"`
 	// UnownedClipped counts intersecting sessions first observed outside this window.
 	UnownedClipped       uint64 `json:"unowned_clipped"`
 	PossiblyClipped      uint64 `json:"possibly_clipped"`

@@ -73,6 +73,9 @@ func gatewayQuery(o exportdata.Options, sqlite bool) (string, error) {
 		where = "(" + stamp("started_at") + ") >= " + bound(o.Start) + " AND (" + stamp("started_at") + ") < " + bound(o.End)
 		order = stamp("started_at") + ", id COLLATE BINARY"
 	}
+	// A partial response can be billed even when the native writer records zero.
+	// Keep refusals and recorded usage unchanged; only absent usage is unknown.
+	cost = "CASE WHEN http_status >= 200 AND http_status < 300 AND error IS NOT NULL AND input_tokens IS NULL AND output_tokens IS NULL AND total_tokens IS NULL THEN NULL ELSE " + cost + " END"
 	cols := []string{
 		"id AS request_id",
 		`CASE gen_ai_operation_name WHEN 'chat' THEN 'completion' WHEN 'text_completion' THEN 'text_completion' WHEN 'responses' THEN 'responses' WHEN 'messages' THEN 'anthropic_messages' ELSE 'agentgateway_other' END AS call_type`,

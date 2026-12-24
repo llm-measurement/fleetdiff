@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unicode/utf8"
 )
@@ -33,6 +34,7 @@ const (
 var (
 	errSessionOutcomesFile     = errors.New("outcomes input must be a readable regular no-follow CSV file")
 	errSessionOutcomesCSV      = errors.New("invalid outcomes CSV; use exactly session_id,outcome with accepted or rejected labels")
+	errSessionOutcomesIDSpace  = errors.New("outcomes session_id must not have leading or trailing whitespace; remove it from the outcomes CSV")
 	errSessionOutcomesSize     = errors.New("outcomes input exceeds 32 MiB; export a smaller outcomes CSV")
 	errSessionOutcomesRows     = errors.New("outcomes input exceeds 250,000 rows or sessions; export a smaller outcomes CSV")
 	errSessionOutcomesConflict = errors.New("conflicting session outcomes; supply one consistent outcome per session")
@@ -102,6 +104,10 @@ func sessionOutcomeID(key []byte, raw string) [32]byte {
 }
 
 func parseSessionOutcomeCSV(reader *bufio.Reader, labels map[[32]byte]sessionOutcome, key []byte) error {
+	// Skip an optional file-start BOM only after raw bytes enter the budget and digest.
+	if prefix, _ := reader.Peek(3); bytes.Equal(prefix, []byte{0xef, 0xbb, 0xbf}) {
+		_, _ = reader.Discard(3)
+	}
 	var header []string
 	rows := 0
 	for {
@@ -201,6 +207,9 @@ func storeSessionOutcome(record, header []string, labels map[[32]byte]sessionOut
 	}
 	if record[idColumn] == "" {
 		return errSessionOutcomesCSV
+	}
+	if strings.TrimSpace(record[idColumn]) != record[idColumn] {
+		return errSessionOutcomesIDSpace
 	}
 	var label sessionOutcome
 	switch record[outcomeColumn] {

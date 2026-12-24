@@ -5,6 +5,7 @@ package spend
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 )
 
@@ -43,7 +44,7 @@ func TestSessionOutcomesUnownedClippedIntersections(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want := []SessionOutcomeCoverage{{Sessions: 1, ExcludedSessions: 1, Clipped: 1, UnownedClipped: 3}}
+				want := []SessionOutcomeCoverage{{Sessions: 1, CrossesPeriodEnd: 1, UnownedClipped: 3}}
 				if pair {
 					want = append(want, SessionOutcomeCoverage{UnownedClipped: 2})
 				}
@@ -54,9 +55,26 @@ func TestSessionOutcomesUnownedClippedIntersections(t *testing.T) {
 					if window.Coverage != want[index] {
 						t.Fatalf("coverage %+v, want %+v", window.Coverage, want[index])
 					}
-					assertOutcomeEmptyCohort(t, window.Cohort)
-					if len(window.Models) != 0 {
-						t.Fatal("unowned costs entered model metrics")
+					if window.ExcludedOutcomes != (SessionOutcomePopulation{}) || window.AllOutcomesFloor != nil {
+						t.Fatal("unowned costs entered outcome populations", window)
+					}
+					if index == 0 {
+						metrics := window.Cohort
+						if metrics.EligibleSessions != 1 || metrics.AcceptedSessions != 1 || metrics.RejectedSessions != 0 ||
+							metrics.AcceptancePercent == nil || *metrics.AcceptancePercent != 100 {
+							t.Fatal("cross-period session with later context must remain eligible", metrics)
+						}
+						outcomeMoney(t, metrics.RecordedSpendUSD, "2")
+						outcomeMoney(t, metrics.NeverAcceptedSpendUSD, "0")
+						outcomeMoney(t, metrics.CostPerAcceptedSessionUSD, "2")
+						if len(window.Models) != 1 || window.Models[0].Mixed || !reflect.DeepEqual(window.Models[0].Metrics, metrics) {
+							t.Fatal("model metrics must include only the owned session's entire known cost", window.Models)
+						}
+					} else {
+						assertOutcomeEmptyCohort(t, window.Cohort)
+						if len(window.Models) != 0 {
+							t.Fatal("unowned costs entered model metrics")
+						}
 					}
 				}
 				if report.UnmatchedOutcomes != 0 {
@@ -113,9 +131,20 @@ func assertOutcomeEndEdge(t *testing.T, report SessionOutcomeReport, laterContex
 	if report.ExportCompleteness != "unknown" {
 		t.Fatal("later context certified completeness")
 	}
+	if window.AllOutcomesFloor != nil {
+		t.Fatal("complete costs acquired a missing-cost floor")
+	}
 	if !laterContext {
 		assertOutcomeEmptyCohort(t, window.Cohort)
+		knownSpend := "1"
+		wantPopulation := SessionOutcomePopulation{AcceptedSessions: 1, KnownSpendUSD: &knownSpend}
+		if !reflect.DeepEqual(window.ExcludedOutcomes, wantPopulation) {
+			t.Fatal("possibly clipped outcome lost its known cost", window.ExcludedOutcomes)
+		}
 		return
+	}
+	if window.ExcludedOutcomes != (SessionOutcomePopulation{}) {
+		t.Fatal("eligible session entered excluded outcomes", window.ExcludedOutcomes)
 	}
 	metrics := window.Cohort
 	if metrics.EligibleSessions != 1 || metrics.AcceptedSessions != 1 || metrics.RejectedSessions != 0 {

@@ -78,6 +78,19 @@ func TestSessionOutcomesSameCohortBothSources(t *testing.T) {
 				window.Coverage.MissingOutcomes != 1 || window.Coverage.MissingSpend != 1 {
 				t.Fatal(window.Coverage)
 			}
+			excluded := window.ExcludedOutcomes
+			if excluded.AcceptedSessions != 1 || excluded.RejectedSessions != 0 ||
+				excluded.MissingSpend != 1 || excluded.InvalidSpend != 0 {
+				t.Fatal(excluded)
+			}
+			outcomeMoney(t, excluded.KnownSpendUSD, "0")
+			floor := window.AllOutcomesFloor
+			if floor == nil || floor.Population.AcceptedSessions != 2 || floor.Population.RejectedSessions != 1 ||
+				floor.Population.MissingSpend != 1 || floor.Population.InvalidSpend != 0 {
+				t.Fatal(floor)
+			}
+			outcomeMoney(t, floor.Population.KnownSpendUSD, "1.2")
+			outcomeMoney(t, floor.CostPerAcceptedAtLeastUSD, "0.6")
 			if report.ExportCompleteness != "unknown" || report.BoundaryWindowSeconds != 3600 {
 				t.Fatal(report)
 			}
@@ -113,15 +126,15 @@ func TestSessionOutcomesZeroAcceptanceAndRecordedZero(t *testing.T) {
 
 func TestSessionOutcomesMarginalExclusions(t *testing.T) {
 	cases := []struct {
-		name                                                          string
-		missingOutcome, missingSpend, invalidSpend, clipped, possible bool
+		name                                                                   string
+		missingOutcome, missingSpend, invalidSpend, crossesPeriodEnd, possible bool
 	}{
 		{name: "missing-outcome", missingOutcome: true},
 		{name: "missing-spend", missingSpend: true},
 		{name: "invalid-spend", invalidSpend: true},
-		{name: "known-cut", clipped: true},
+		{name: "crossing-without-later-context", crossesPeriodEnd: true},
 		{name: "possible-cut", possible: true},
-		{name: "overlapping", missingOutcome: true, missingSpend: true, invalidSpend: true, clipped: true},
+		{name: "overlapping", missingOutcome: true, missingSpend: true, invalidSpend: true, crossesPeriodEnd: true},
 		{name: "possible-overlap", missingOutcome: true, missingSpend: true, possible: true},
 	}
 	for _, test := range cases {
@@ -141,15 +154,13 @@ func TestSessionOutcomesMarginalExclusions(t *testing.T) {
 			if test.invalidSpend {
 				rows = append(rows, outcomeRow("3", "one", "2026-09-02T12:02:00Z", "bad-private-cost", "model"))
 			}
-			if test.clipped {
+			if test.crossesPeriodEnd {
 				rows = append(rows, outcomeRow("4", "one", "2026-09-03T12:00:00Z", "2", "model"))
 			}
 			report, err := ReviewSessionOutcomes(writeRows(t, rows), opts)
 			if err != nil {
 				t.Fatal(err)
 			}
-			window := report.Windows[0]
-			got := window.Coverage
 			want := SessionOutcomeCoverage{Sessions: 1, ExcludedSessions: 1}
 			if test.missingOutcome {
 				want.MissingOutcomes = 1
@@ -160,20 +171,44 @@ func TestSessionOutcomesMarginalExclusions(t *testing.T) {
 			if test.invalidSpend {
 				want.InvalidSpend = 1
 			}
-			if test.clipped {
-				want.Clipped = 1
+			if test.crossesPeriodEnd {
+				want.CrossesPeriodEnd = 1
 			}
-			if test.possible {
+			if test.possible || test.crossesPeriodEnd {
 				want.PossiblyClipped = 1
 			}
-			if got != want {
-				t.Fatalf("coverage %+v, want %+v", got, want)
-			}
-			if window.Cohort.EligibleSessions != 0 || window.Cohort.RecordedSpendUSD != nil ||
-				window.Cohort.AcceptancePercent != nil || window.Cohort.CostPerAcceptedSessionUSD != nil {
-				t.Fatal(window.Cohort)
-			}
+			assertOutcomeMarginalExclusion(t, report.Windows[0], want)
 		})
+	}
+}
+
+func assertOutcomeMarginalExclusion(t *testing.T, window SessionOutcomeWindow, want SessionOutcomeCoverage) {
+	t.Helper()
+	if window.Coverage != want {
+		t.Fatalf("coverage %+v, want %+v", window.Coverage, want)
+	}
+	assertOutcomeEmptyCohort(t, window.Cohort)
+	if len(window.Models) != 0 {
+		t.Fatal("excluded session entered model metrics")
+	}
+	knownSpend := "4"
+	if want.CrossesPeriodEnd != 0 {
+		knownSpend = "6"
+	}
+	wantPopulation := SessionOutcomePopulation{}
+	if want.MissingOutcomes == 0 {
+		wantPopulation.AcceptedSessions, wantPopulation.KnownSpendUSD = 1, &knownSpend
+		wantPopulation.MissingSpend, wantPopulation.InvalidSpend = want.MissingSpend, want.InvalidSpend
+	}
+	if !reflect.DeepEqual(window.ExcludedOutcomes, wantPopulation) {
+		t.Fatalf("excluded outcomes %+v, want %+v", window.ExcludedOutcomes, wantPopulation)
+	}
+	var wantFloor *SessionOutcomeCostFloor
+	if want.MissingOutcomes == 0 && (want.MissingSpend != 0 || want.InvalidSpend != 0) {
+		wantFloor = &SessionOutcomeCostFloor{Population: wantPopulation, CostPerAcceptedAtLeastUSD: &knownSpend}
+	}
+	if !reflect.DeepEqual(window.AllOutcomesFloor, wantFloor) {
+		t.Fatalf("all-outcomes floor %+v, want %+v", window.AllOutcomesFloor, wantFloor)
 	}
 }
 
@@ -200,9 +235,16 @@ func TestSessionOutcomesGlobalOwnershipBothSources(t *testing.T) {
 			if before.Coverage.UnownedClipped != 1 || after.Coverage.UnownedClipped != 1 {
 				t.Fatal("intersecting unowned sessions disappeared", before.Coverage, after.Coverage)
 			}
-			if before.Coverage.Sessions != 1 || before.Coverage.Clipped != 1 || before.Cohort.EligibleSessions != 0 {
+			if before.Coverage != (SessionOutcomeCoverage{
+				Sessions: 1, ExcludedSessions: 1, CrossesPeriodEnd: 1, UnownedClipped: 1, PossiblyClipped: 1,
+			}) {
 				t.Fatal(before)
 			}
+			assertOutcomeEmptyCohort(t, before.Cohort)
+			if before.ExcludedOutcomes.AcceptedSessions != 1 || before.AllOutcomesFloor != nil {
+				t.Fatal("crossing without later context lost its excluded known cost", before)
+			}
+			outcomeMoney(t, before.ExcludedOutcomes.KnownSpendUSD, "9")
 			if after.Coverage.Sessions != 1 || after.Cohort.RejectedSessions != 1 {
 				t.Fatal(after)
 			}
@@ -228,15 +270,35 @@ func TestSessionOutcomesKnownEndCutAndContextHeuristic(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			coverage := report.Windows[0].Coverage
-			if coverage.Clipped != 1 {
-				t.Fatal(coverage)
+			window := report.Windows[0]
+			want := SessionOutcomeCoverage{Sessions: 2, CrossesPeriodEnd: 1}
+			wantPopulation := SessionOutcomePopulation{}
+			if !context {
+				want.ExcludedSessions, want.PossiblyClipped = 2, 2
+				knownSpend := "3"
+				wantPopulation = SessionOutcomePopulation{AcceptedSessions: 1, RejectedSessions: 1, KnownSpendUSD: &knownSpend}
+				assertOutcomeEmptyCohort(t, window.Cohort)
+				if len(window.Models) != 0 || report.UnattributedRows != 0 {
+					t.Fatal(report)
+				}
+			} else {
+				metrics := window.Cohort
+				if metrics.EligibleSessions != 2 || metrics.AcceptedSessions != 1 || metrics.RejectedSessions != 1 ||
+					metrics.AcceptancePercent == nil || *metrics.AcceptancePercent != 50 {
+					t.Fatal(metrics)
+				}
+				outcomeMoney(t, metrics.RecordedSpendUSD, "3")
+				outcomeMoney(t, metrics.NeverAcceptedSpendUSD, "2")
+				outcomeMoney(t, metrics.CostPerAcceptedSessionUSD, "3")
+				if len(window.Models) != 1 || !reflect.DeepEqual(window.Models[0].Metrics, metrics) || report.UnattributedRows != 2 {
+					t.Fatal(report)
+				}
 			}
-			if context && (coverage.PossiblyClipped != 0 || report.UnattributedRows != 2) {
-				t.Fatal(report)
+			if window.Coverage != want {
+				t.Fatalf("coverage %+v, want %+v", window.Coverage, want)
 			}
-			if !context && coverage.PossiblyClipped != 1 {
-				t.Fatal(coverage)
+			if !reflect.DeepEqual(window.ExcludedOutcomes, wantPopulation) || window.AllOutcomesFloor != nil {
+				t.Fatal("complete known costs must be retained without a missing-cost floor", window)
 			}
 			if report.ExportCompleteness != "unknown" {
 				t.Fatal(report.ExportCompleteness)

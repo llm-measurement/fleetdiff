@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -47,7 +48,7 @@ func assertSessionOutcomeSharedIdentityJSON(t *testing.T, data []byte) {
 		t.Fatal("two windows required")
 	}
 	for index, want := range []spend.SessionOutcomeCoverage{
-		{Sessions: 3, ExcludedSessions: 2, MissingOutcomes: 1, Clipped: 1, UnownedClipped: 1},
+		{Sessions: 3, ExcludedSessions: 1, MissingOutcomes: 1, CrossesPeriodEnd: 1, UnownedClipped: 1},
 		{Sessions: 3, ExcludedSessions: 1, MissingOutcomes: 1, UnownedClipped: 2},
 	} {
 		window := report.Windows[index]
@@ -55,16 +56,18 @@ func assertSessionOutcomeSharedIdentityJSON(t *testing.T, data []byte) {
 			t.Fatalf("shared identity migrated or vanished from coverage: %+v", window.Coverage)
 		}
 		metrics := window.Cohort
-		if metrics.EligibleSessions != uint64(index+1) || metrics.AcceptedSessions != uint64(index) {
+		if metrics.EligibleSessions != 2 || metrics.AcceptedSessions != 1 || metrics.RejectedSessions != 1 ||
+			metrics.AcceptancePercent == nil || *metrics.AcceptancePercent != 50 {
 			t.Fatal("cross-period spend or acceptance entered a later cohort")
 		}
-		assertSessionOutcomeMoneyValue(t, metrics.RecordedSpendUSD, []string{"1", "6"}[index])
+		assertSessionOutcomeMoneyValue(t, metrics.RecordedSpendUSD, []string{"103", "6"}[index])
 		assertSessionOutcomeMoneyValue(t, metrics.NeverAcceptedSpendUSD, []string{"1", "2"}[index])
-		if index == 0 && metrics.CostPerAcceptedSessionUSD != nil {
-			t.Fatal("clipped acceptance must not produce a ratio")
+		assertSessionOutcomeMoneyValue(t, metrics.CostPerAcceptedSessionUSD, []string{"103", "6"}[index])
+		if len(window.Models) != 1 || window.Models[0].Mixed || !reflect.DeepEqual(window.Models[0].Metrics, metrics) {
+			t.Fatal("model cohort must retain the entire known cost in the first-call period", window.Models)
 		}
-		if index == 1 {
-			assertSessionOutcomeMoneyValue(t, metrics.CostPerAcceptedSessionUSD, "6")
+		if window.ExcludedOutcomes != (spend.SessionOutcomePopulation{}) || window.AllOutcomesFloor != nil {
+			t.Fatal("unowned or unlabeled sessions entered the outcome populations", window)
 		}
 	}
 }
@@ -86,10 +89,13 @@ func assertSessionOutcomeSharedIdentityText(t *testing.T, text string) {
 		text string
 		want []string
 	}{
-		{before, []string{"no accepted sessions", "Acceptance rate: 0.00% (0 accepted of 1 eligible sessions)",
-			"Owned sessions: 3; excluded sessions: 2", "Unowned clipped sessions: 1", "Clipped sessions: 1"}},
+		{before, []string{"Cost per accepted session: $103.00.", "Acceptance rate: 50.00% (1 accepted of 2 eligible sessions)",
+			"same eligible cohort (accepted and rejected): $103.00", "Rejected (never accepted) spend: $1.00",
+			"Owned sessions: 3; excluded sessions: 1", "Unowned clipped sessions: 1",
+			"Cross-period sessions (not excluded for crossing alone): 1"}},
 		{after, []string{"Cost per accepted session: $6.00.", "Acceptance rate: 50.00% (1 accepted of 2 eligible sessions)",
-			"Owned sessions: 3; excluded sessions: 1", "Unowned clipped sessions: 2", "Clipped sessions: 0"}},
+			"Owned sessions: 3; excluded sessions: 1", "Unowned clipped sessions: 2",
+			"Cross-period sessions (not excluded for crossing alone): 0"}},
 	} {
 		for _, want := range test.want {
 			if !strings.Contains(test.text, want) {
