@@ -166,17 +166,27 @@ class GatewayPostgresTests(unittest.TestCase):
             (204, "''", "NULL,NULL,NULL", "0", None),
             (299, "'error'", "NULL,NULL,NULL", "0.125", None),
             (200, "'error'", "NULL,NULL,NULL", "NULL", None),
-            (200, "NULL", "NULL,NULL,NULL", "0", 0),
+            (200, "NULL", "NULL,NULL,NULL", "0", None),
+            (200, "NULL", "NULL,NULL,NULL", "0.125", None),
             *[(status, "'error'", "NULL,NULL,NULL", "0", 0)
               for status in (199, 300, 400, 429, 500, "NULL")],
-            *[(200, "'error'", usage, "0.125", 0.125)
+            *[(200, error, usage, "0.125", 0.125)
+              for error in ("'error'", "NULL")
               for usage in ("0,NULL,NULL", "NULL,0,NULL", "NULL,NULL,0")],
             (200, "'error'", "0,0,0", "0", 0),
+            (200, "NULL", "5000,1,5001", "0.125", 0.125),
         ]
-        for status, error, usage, cost, expected in cases:
-            with self.subTest(status=status, error=error, usage=usage, cost=cost):
+        cases = [("'chat'", *case) for case in cases]
+        cases.extend((operation, 200, error, "NULL,NULL,NULL", "0", expected)
+                     for operation, expected in (("'text_completion'", None), ("'responses'", None),
+                         ("'messages'", None), ("'count_tokens'", 0), ("'embeddings'", 0),
+                         ("'unknown'", 0), ("NULL", 0))
+                     for error in ("NULL", "'error'"))
+        for operation, status, error, usage, cost, expected in cases:
+            with self.subTest(operation=operation, status=status, error=error, usage=usage, cost=cost):
                 spend.psql(self.db, data=(f"UPDATE request_logs SET http_status={status},"
-                    f"error={error},(input_tokens,output_tokens,total_tokens)=({usage}),"
+                    f"gen_ai_operation_name={operation},error={error},"
+                    f"(input_tokens,output_tokens,total_tokens)=({usage}),"
                     f"cost={cost} WHERE id='cut';").encode())
                 for fmt in ("csv", "jsonl"):
                     data = self.exported(fmt)
@@ -185,6 +195,9 @@ class GatewayPostgresTests(unittest.TestCase):
                     row = next(row for row in rows if row["request_id"] == "cut")
                     actual = row["spend"]
                     self.assertEqual(None if actual in (None, "") else float(actual), expected)
+                    expected_status = ("failure" if error != "NULL" or status in (400, 429, 500)
+                                       else "success" if status in (200, 204, 299) else "")
+                    self.assertEqual(row["status"], expected_status)
 
     def test_repeatable_read_read_only_snapshot_during_mutation(self):
         key = 730019

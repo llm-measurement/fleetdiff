@@ -146,6 +146,8 @@ func renderSessionOutcomeCoverage(out io.Writer, coverage spend.SessionOutcomeCo
 		spendNumber(coverage.Sessions), spendNumber(coverage.ExcludedSessions))
 	fmt.Fprintf(out, "  Unowned clipped sessions: %s "+
 		"(owned outside this period; outside owned counts and headline cohort).\n", spendNumber(coverage.UnownedClipped))
+	fmt.Fprintf(out, "  Sessions near the export's last row: %s "+
+		"(not excluded for this warning; the cost may be low; export more later rows).\n", spendNumber(coverage.NearExportEnd))
 	for _, row := range []struct {
 		label string
 		n     uint64
@@ -159,4 +161,5 @@ func renderSessionOutcomeCoverage(out io.Writer, coverage spend.SessionOutcomeCo
 		fmt.Fprintf(out, "  %s: %s.\n", row.label, spendNumber(row.n))
 	}
 	fmt.Fprintln(out, "  Exclusion counts can overlap; missing model evidence alone does not exclude a session.")
+	fmt.Fprintln(out, "  Possible-clipping exclusions concern the export's start; tail warnings do not exclude.")
 }

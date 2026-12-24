@@ -20,8 +20,9 @@ export, the session ID alone identifies a session.
 ## Run
 
 Keep the spend export and outcomes CSV private. Supply completed request rows
-with context before and after the selected periods, including every request
-in the sessions being measured. Use the same secret for repeat comparisons;
+with context before and several hours after the selected periods, including
+every request in the sessions being measured. Long-running sessions can need
+still more context. Use the same secret for repeat comparisons;
 without one, the report uses a new ephemeral secret.
 
 ```sh
@@ -36,10 +37,12 @@ Periods are UTC dates or RFC3339 start/end intervals with an exclusive end.
 A two-period comparison needs equal durations, no overlap and completed
 periods. A session belongs to its first observed call's period; it is never
 moved to a later period to improve coverage. A session may run beyond that
-period's end: include its full recorded spend when the export has context
-after its last request ends. Crossing the selected end alone does not exclude
-it. Without that later context, the session is possibly cut off by the export
-and excluded from the headline. Sessions owned before a period
+period's end: include its full known recorded spend, rather than excluding
+it for crossing or for a possible export-tail cut. The report counts owned
+sessions whose last call starts within the warning window of the export's
+latest request start. These sessions stay in the headline if otherwise
+eligible, but their cost may be low: export more later rows. This warning is
+about the observed export's end, not the selected period's end. Sessions owned before a period
 but with an observed call or request interval inside it have a separate
 unowned-clipped coverage count; their spend never moves into that period.
 
@@ -54,14 +57,15 @@ cannot recover requests absent from the export.
 ## Read The Scorecard
 
 Every headline uses the same eligible cohort: sessions with an outcome,
-complete valid recorded spend, and no possible export-edge cut.
+valid recorded spend on every observed call, and no possible export-start cut.
+Tail warnings do not certify that a session has no later unseen calls.
 
 | Metric | Meaning |
 | --- | --- |
 | Cost per accepted session | Recorded spend on accepted **and rejected** eligible sessions, divided by accepted sessions |
 | Acceptance rate | Accepted sessions divided by all eligible sessions, reported alongside cost |
 | Rejected (never accepted) spend | Recorded spend on explicitly rejected eligible sessions |
-| Coverage | Missing outcomes, unmatched outcomes, missing/invalid spend and possible export-edge cuts, each named separately; cross-period sessions are informational, not automatically excluded |
+| Coverage | Missing outcomes, unmatched outcomes, missing/invalid spend, possible export-start cuts and informational export-tail warnings, each named separately; crossing the period end alone does not exclude |
 | Excluded outcomes | Accepted and rejected counts and known spend on excluded sessions with an outcome, even when some costs are missing |
 | At least cost floor | When costs are missing or invalid: known spend on **every** owned session with an outcome, divided by **all** accepted sessions, including excluded sessions |
 
@@ -80,8 +84,9 @@ it. Its numerator includes known spend on excluded accepted **and rejected**
 sessions; unknown and invalid amounts contribute no known spend, not an
 assumed free call. Its denominator includes accepted sessions with missing
 costs or possible cuts, but not unmatched outcomes or sessions owned outside
-the period. No acceptances means no floor ratio. The floor is rounded downward
-if it repeats, never upward. It covers the observed, outcome-labeled sessions,
+the period. No acceptances means no floor ratio. Text truncates the floor
+downward to six decimal places, using enough digits to show a smaller nonzero
+floor; JSON keeps full precision. It covers the observed, outcome-labeled sessions,
 not requests absent from the export, provider invoices or future work. Compare
 the exclusion counts before interpreting a change in the headline metric.
 

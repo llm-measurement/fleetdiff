@@ -69,6 +69,9 @@ func (builder *sessionOutcomeWindowBuilder) collect(input *sessionOutcomeInput, 
 		}
 		label := input.labels.values[id]
 		crosses, possible := state.clipping(builder.window.Period, input, opts)
+		if input.last.Sub(state.last) <= opts.BoundaryWindow {
+			builder.window.Coverage.NearExportEnd++
+		}
 		builder.labeled.add(state, label)
 		if !builder.window.Coverage.include(state, label, crosses, possible) {
 			builder.excluded.add(state, label)
@@ -96,14 +99,10 @@ func (state *sessionOutcomeState) clipping(
 	period Period, input *sessionOutcomeInput, opts SessionOutcomeOptions,
 ) (bool, bool) {
 	crosses := !period.contains(state.last) || state.end.After(period.End)
-	// Context beyond an edge defeats this heuristic at that edge, not the
-	// fundamental uncertainty about whether the export contains every request.
+	// Possible missing earlier calls can change period ownership. A tail warning
+	// cannot change ownership and must not discard a long session's known cost.
 	nearStart := !input.first.Before(period.Start) && state.first.Sub(period.Start) <= opts.BoundaryWindow
-	nearEnd := input.last.Before(period.End) && period.End.Sub(state.last) <= opts.BoundaryWindow
-	if crosses {
-		nearEnd = !input.last.After(state.end)
-	}
-	return crosses, nearStart || nearEnd
+	return crosses, nearStart
 }
 
 func (coverage *SessionOutcomeCoverage) include(
