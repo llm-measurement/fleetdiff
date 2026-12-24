@@ -123,7 +123,7 @@ func assertOutcomeEndEdge(t *testing.T, report SessionOutcomeReport, laterContex
 	window := report.Windows[0]
 	want := SessionOutcomeCoverage{Sessions: 1}
 	if !laterContext {
-		want.ExcludedSessions, want.PossiblyClipped = 1, 1
+		want.NearExportEnd = 1
 	}
 	if window.Coverage != want {
 		t.Fatalf("end-edge coverage %+v, want %+v", window.Coverage, want)
@@ -133,15 +133,6 @@ func assertOutcomeEndEdge(t *testing.T, report SessionOutcomeReport, laterContex
 	}
 	if window.AllOutcomesFloor != nil {
 		t.Fatal("complete costs acquired a missing-cost floor")
-	}
-	if !laterContext {
-		assertOutcomeEmptyCohort(t, window.Cohort)
-		knownSpend := "1"
-		wantPopulation := SessionOutcomePopulation{AcceptedSessions: 1, KnownSpendUSD: &knownSpend}
-		if !reflect.DeepEqual(window.ExcludedOutcomes, wantPopulation) {
-			t.Fatal("possibly clipped outcome lost its known cost", window.ExcludedOutcomes)
-		}
-		return
 	}
 	if window.ExcludedOutcomes != (SessionOutcomePopulation{}) {
 		t.Fatal("eligible session entered excluded outcomes", window.ExcludedOutcomes)
@@ -155,5 +146,8 @@ func assertOutcomeEndEdge(t *testing.T, report SessionOutcomeReport, laterContex
 	outcomeMoney(t, metrics.CostPerAcceptedSessionUSD, "1")
 	if metrics.AcceptancePercent == nil || *metrics.AcceptancePercent != 100 {
 		t.Fatal(metrics)
+	}
+	if len(window.Models) != 1 || !reflect.DeepEqual(window.Models[0].Metrics, metrics) {
+		t.Fatal("tail warning changed the eligible model cohort", window.Models)
 	}
 }

@@ -92,10 +92,10 @@ func assertSessionOutcomeSharedIdentityText(t *testing.T, text string) {
 		{before, []string{"Cost per accepted session: $103.00.", "Acceptance rate: 50.00% (1 accepted of 2 eligible sessions)",
 			"same eligible cohort (accepted and rejected): $103.00", "Rejected (never accepted) spend: $1.00",
 			"Owned sessions: 3; excluded sessions: 1", "Unowned clipped sessions: 1",
-			"Cross-period sessions (not excluded for crossing alone): 1"}},
+			"Cross-period sessions (not excluded for crossing alone): 1", "Sessions near the export's last row: 0"}},
 		{after, []string{"Cost per accepted session: $6.00.", "Acceptance rate: 50.00% (1 accepted of 2 eligible sessions)",
 			"Owned sessions: 3; excluded sessions: 1", "Unowned clipped sessions: 2",
-			"Cross-period sessions (not excluded for crossing alone): 0"}},
+			"Cross-period sessions (not excluded for crossing alone): 0", "Sessions near the export's last row: 0"}},
 	} {
 		for _, want := range test.want {
 			if !strings.Contains(test.text, want) {

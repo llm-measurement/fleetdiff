@@ -169,13 +169,22 @@ are not zero, and session IDs do not establish task acceptance.
 Missing price configuration can leave `cost` null; no recorded-price coverage
 is claimed for such rows.
 
-### Interrupted Response Costs After v0.16.0
+### Model Calls Without Usage After v0.16.0
 
-agentgateway 1.8.1 can store zero cost for a response cut before usage arrives.
+agentgateway 1.8.1 can store zero cost when a model response supplies no usage,
+whether it is interrupted or finishes normally. An error marker is not required.
 The export correction after v0.16.0 leaves `spend` blank (JSONL null) when **all**
-of these hold: HTTP status is 200-299, `error` is nonnull (including an empty
-string), and `input_tokens`, `output_tokens`, and `total_tokens` are all NULL.
-It still exports `status=failure`; error text never crosses the projection.
+of these hold: HTTP status is 200-299, `gen_ai_operation_name` is `chat`,
+`text_completion`, `responses`, or `messages`, and `input_tokens`, `output_tokens`,
+and `total_tokens` are all NULL. Other operations, including free `count_tokens`,
+keep their recorded cost; token-count results are not billed model usage.
+Native v1.8.1 Anthropic Messages calls are recorded as `chat`, while the
+Anthropic token-count endpoint is recorded as `count_tokens`.
+
+**Status is unchanged:** any nonnull error still means `failure`; a 2xx row
+without an error remains `success` even when its spend is blank. Here success
+reflects the recorded HTTP status, not proof of completed model work. Error text
+never crosses the projection.
 Partial usage is deliberately preserved: any one nonnull token field, including
 an explicit zero, keeps the recorded cost. A zero on a 400, 429, or 500 refusal
 also stays zero. Missing source cost stays missing.
@@ -187,10 +196,14 @@ provider charges or infer interruptions from absent tokens alone.
 A native v1.8.1 SQLite probe with a TCP client reset after the first response
 body recorded HTTP 200, **NULL error**, three NULL usage fields, and cost zero;
 the provider observed its upstream connection close without sending usage.
-Under the narrow rule above that row remains `success` with recorded spend zero.
-It is not evidence of a completed response or free provider work. The hosted
-native lane records and checks the same scenario separately for PostgreSQL;
-its artifacts, not synthetic fixtures, establish the runtime result for that DB.
+A cleanly finished stream with a stop marker, `[DONE]`, and a complete HTTP body
+but no usage recorded the same status/error/usage/cost fields. Both now export
+`success` with blank spend, without inferring why usage is absent. In the same
+probe a real Anthropic `/v1/messages/count_tokens` request returned 5000 but
+recorded `count_tokens`, HTTP 200, NULL error, three NULL usage fields, and cost
+zero; its exported spend stays zero. The hosted native lane records and checks
+these scenarios separately for PostgreSQL; its artifacts, not synthetic
+fixtures, establish the runtime result for that DB.
 
 Schema references: [Postgres producer](https://github.com/agentgateway/agentgateway/blob/v1.8.1/crates/agentgateway/src/telemetry/log_store/postgres.rs),
 [SQLite read transactions](https://www.sqlite.org/lang_transaction.html),
@@ -239,14 +252,19 @@ It reuses the pinned PostgreSQL image; the test fixture publishes only an
 ephemeral loopback port. A loopback mock provider sends real HTTP/SSE through
 the native gateway; neither database's request rows are inserted by the test.
 
-For **each database**, seven native requests cover a finished priced stream,
+For **each database**, nine native requests cover a finished priced stream,
 an upstream cut after three chunks, a client reset after response-body receipt,
-400/429/500 refusals, and a finished unpriced model. The native gateway creates
+400/429/500 refusals, a finished unpriced model, a cleanly finished stream without
+usage, and a real Anthropic token-count route. The last case checks the upstream
+path and returned count, native `count_tokens` operation and NULL usage, and
+preserved zero cost, rather than accepting a local estimate or OpenAI passthrough.
+The native gateway creates
 the schema and writes all rows. SQLite is exported from a completed snapshot;
 PostgreSQL uses a restricted reader and checks CSV and JSONL. Assertions cover
 the actual status, error, token and cost fields, exported missing versus zero
-cost, upstream cancellation, and unchanged source rows. Partial-usage and 2xx
-boundary cases additionally run through the synthetic SQLite/PostgreSQL tests.
+cost, upstream cancellation, and unchanged source rows. All four model operations,
+both error states, partial usage, non-model operations, and 2xx boundaries
+additionally run through the synthetic SQLite/PostgreSQL tests.
 
 Set `FLEETDIFF_AGENTGATEWAY_NATIVE=1`, `FLEETDIFF_AGENTGATEWAY_BIN`,
 `FLEETDIFF_BIN` (or `FLEETDIFF_RELEASE_BINARY`), and

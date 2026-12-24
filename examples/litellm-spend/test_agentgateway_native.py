@@ -36,7 +36,7 @@ GATEWAY_SHA256 = {
     "Darwin": "90351959e1d9ebf8f78eec915ea15100ef1d90eac2cbae5bb764e55aba5ce945",
 }
 CASES = ("finished", "stream-cut", "client-hangup", "refused400", "refused429",
-         "refused500", "unknown-price")
+         "refused500", "unknown-price", "finished-no-usage", "count-tokens")
 USAGE = ("input_tokens", "output_tokens", "total_tokens")
 
 
@@ -59,9 +59,19 @@ class Provider(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         case = request["messages"][0]["content"]
-        observed = {"case": case, "model": request["model"], "chunks": 0,
-                    "usage_sent": False, "peer_closed": False}
+        observed = {"case": case, "model": request["model"], "path": self.path, "chunks": 0,
+                    "usage_sent": False, "peer_closed": False, "completed": False}
         self.server.observations.append(observed)
+        if case == "count-tokens":
+            body = b'{"input_tokens":5000}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            observed["count_tokens"] = 5000
+            observed["completed"] = True
+            return
         if case.startswith("refused"):
             body = b'{"error":{"message":"synthetic refusal","type":"server_error"}}'
             self.send_response(int(case[-3:]))
@@ -99,12 +109,15 @@ class Provider(http.server.BaseHTTPRequestHandler):
                 observed["upstream_cut"] = True
                 self.close_connection = True
                 return
-            send({**chunk, "choices": [], "usage": {
-                "prompt_tokens": 5000, "completion_tokens": 700, "total_tokens": 5700}})
-            observed["usage_sent"] = True
+            send({**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+            if case != "finished-no-usage":
+                send({**chunk, "choices": [], "usage": {
+                    "prompt_tokens": 5000, "completion_tokens": 700, "total_tokens": 5700}})
+                observed["usage_sent"] = True
             send("[DONE]")
             self.wfile.write(b"0\r\n\r\n")
             self.wfile.flush()
+            observed["completed"] = True
         except (BrokenPipeError, ConnectionResetError):
             observed["peer_closed"] = True
             if case == "client-hangup":
@@ -114,9 +127,14 @@ class Provider(http.server.BaseHTTPRequestHandler):
 
 
 def request_case(port, case):
-    body = json.dumps({"model": "private-unpriced-model" if case == "unknown-price" else "gpt-4o",
-                       "messages": [{"role": "user", "content": case}], "stream": True,
-                       "stream_options": {"include_usage": True}}).encode()
+    request = {"model": "private-unpriced-model" if case == "unknown-price" else "gpt-4o",
+               "messages": [{"role": "user", "content": case}], "stream": True,
+               "stream_options": {"include_usage": True}}
+    path = "/v1/chat/completions"
+    if case == "count-tokens":
+        path = "/v1/messages/count_tokens"
+        request = {"model": "claude-sonnet-5-5", "messages": request["messages"]}
+    body = json.dumps(request).encode()
     headers = {"Content-Type": "application/json", "agent-session-id": case}
     if case == "client-hangup":
         # Reset only after receiving a real response body. The provider keeps
@@ -136,15 +154,18 @@ def request_case(port, case):
         return {"case": case, "status": 200, "reset_after_body": True,
                 "received_bytes": len(received)}
     with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=10)) as connection:
-        connection.request("POST", "/v1/chat/completions", body, headers)
+        connection.request("POST", path, body, headers)
         response = connection.getresponse()
         read_error = None
         try:
             data = response.read()
         except http.client.IncompleteRead as error:
             data, read_error = error.partial, "IncompleteRead"
-        return {"case": case, "status": response.status, "read_error": read_error,
-                "received_bytes": len(data)}
+        observed = {"case": case, "path": path, "status": response.status, "read_error": read_error,
+                    "received_bytes": len(data), "done_received": b"data: [DONE]" in data}
+        if case == "count-tokens":
+            observed["count_tokens"] = json.loads(data)["input_tokens"]
+        return observed
 
 
 def capture(root, binary, database_url, read_rows):
@@ -163,10 +184,17 @@ def capture(root, binary, database_url, read_rows):
                    "standardAttributes": {"session": 'request.headers["agent-session-id"]'}},
         "frontendPolicies": {"accessLog": {"database": {"llm": "metadata"}}},
         "gateways": {"default": {"port": port, "bindAddress": "127.0.0.1"}},
-        "routes": [{"backends": [{"ai": {
-            "name": "mock", "provider": {"openAI": {}},
-            "hostOverride": f"127.0.0.1:{server.server_port}",
-            "pathOverride": "/v1/chat/completions"}}]}],
+        "routes": [
+            {"matches": [{"path": {"exact": "/v1/messages/count_tokens"}}],
+             "backends": [{"ai": {
+                 "name": "mock-anthropic", "provider": {"anthropic": {}},
+                 "hostOverride": f"127.0.0.1:{server.server_port}",
+                 "policies": {"ai": {"routes": {
+                     "/v1/messages/count_tokens": "anthropicTokenCount"}}}}}]},
+            {"backends": [{"ai": {
+                "name": "mock", "provider": {"openAI": {}},
+                "hostOverride": f"127.0.0.1:{server.server_port}",
+                "pathOverride": "/v1/chat/completions"}}]}],
     }
     save(root / "config.json", config)
     clients = []
@@ -299,33 +327,53 @@ class GatewayNativeTests(unittest.TestCase):
             by_case[attributes["agentgateway.session"]] = row
         self.assertEqual(set(by_case), set(CASES))
         self.assertEqual([item["case"] for item in providers], list(CASES))
-        self.assertEqual([item["status"] for item in clients], [200, 200, 200, 400, 429, 500, 200])
+        self.assertEqual([item["status"] for item in clients], [200, 200, 200, 400, 429, 500, 200, 200, 200])
         provider = {item["case"]: item for item in providers}
+        client = {item["case"]: item for item in clients}
         self.assertTrue(provider["stream-cut"]["upstream_cut"])
         self.assertTrue(provider["client-hangup"]["peer_closed"], "client reset must cancel upstream")
         self.assertFalse(provider["client-hangup"].get("timeout", False))
         self.assertFalse(provider["client-hangup"]["usage_sent"])
         self.assertEqual(provider["stream-cut"]["chunks"], 3)
+        self.assertTrue(provider["finished-no-usage"]["completed"])
+        self.assertFalse(provider["finished-no-usage"]["usage_sent"])
+        self.assertTrue(client["finished-no-usage"]["done_received"])
+        self.assertIsNone(client["finished-no-usage"]["read_error"])
+        # This must be a real Anthropic upstream request, not local estimation
+        # or an OpenAI passthrough that happens to return a count-shaped body.
+        self.assertEqual(provider["count-tokens"]["path"], "/v1/messages/count_tokens")
+        self.assertEqual(provider["count-tokens"]["model"], "claude-sonnet-5-5")
+        self.assertTrue(provider["count-tokens"]["completed"])
+        self.assertEqual(client["count-tokens"]["count_tokens"], 5000)
         for case, row in by_case.items():
             result = exported[row["id"]]
             with self.subTest(case=case):
                 self.assertEqual(result["session_id"], case)
-                self.assertEqual(result["status"], "success" if case in ("finished", "unknown-price", "client-hangup") else "failure")
+                self.assertEqual(result["status"], "failure" if case == "stream-cut" or case.startswith("refused") else "success")
+                self.assertEqual(row["gen_ai_operation_name"], "count_tokens" if case == "count-tokens" else "chat")
                 if case == "stream-cut":
                     self.assertEqual(row["http_status"], 200)
                     self.assertEqual(row["error"], "response body failed: error reading a body from connection")
                     self.assertEqual([row[field] for field in USAGE], [None] * 3)
                     self.assertEqual(row["cost"], 0)
                     self.assertIn(result["spend"], (None, ""))
-                elif case == "client-hangup":
-                    # Observed on the released v1.8.1 writer, not inferred from
-                    # the reset: it records no error. The narrow rule must not
-                    # fabricate one or turn this row's zero into unknown cost.
+                elif case in ("client-hangup", "finished-no-usage"):
+                    # Missing usage makes model cost unknown without inferring
+                    # a hangup or changing the source's HTTP-based status.
                     self.assertEqual(row["http_status"], 200)
                     self.assertIsNone(row["error"])
                     self.assertEqual([row[field] for field in USAGE], [None] * 3)
                     self.assertEqual(row["cost"], 0)
+                    self.assertIn(result["spend"], (None, ""))
+                elif case == "count-tokens":
+                    self.assertEqual(row["http_status"], 200)
+                    self.assertIsNone(row["error"])
+                    self.assertEqual(row["gen_ai_provider_name"], "anthropic")
+                    self.assertEqual(row["gen_ai_request_model"], "claude-sonnet-5-5")
+                    self.assertEqual([row[field] for field in USAGE], [None] * 3)
+                    self.assertEqual(row["cost"], 0)
                     self.assertEqual(float(result["spend"]), 0)
+                    self.assertEqual(result["call_type"], "agentgateway_other")
                 elif case.startswith("refused"):
                     self.assertEqual(row["http_status"], int(case[-3:]))
                     self.assertIsNone(row["error"])

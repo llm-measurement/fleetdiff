@@ -47,6 +47,7 @@ func TestSessionOutcomeCLIExclusionsAndMixedModels(t *testing.T) {
 				for _, want := range []string{
 					"mixed (including unknown model evidence)", "Missing recorded spend: 2", "Invalid recorded spend: 2",
 					"Cross-period sessions (not excluded for crossing alone): 2", "Possibly clipped sessions: 0", "excluded sessions: 3 (each excluded once)",
+					"Sessions near the export's last row: 0 (not excluded for this warning; the cost may be low; export more later rows)",
 					"Sessions with missing model evidence: 1", "Zero recorded spend rows, origin unknown: 1",
 					"Exclusion counts can overlap", "Cost per accepted session: $1.33",
 					"Acceptance rate: 75.00% (3 accepted of 4 eligible sessions)",
@@ -140,8 +141,24 @@ func TestSessionOutcomeCLIBoundaryWindowIsDescriptive(t *testing.T) {
 			if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 				t.Fatal(err)
 			}
-			if report.ExportCompleteness != "unknown" || (report.Windows[0].Coverage.PossiblyClipped == 0) != smallWindow {
+			window := report.Windows[0]
+			want := spend.SessionOutcomeCoverage{Sessions: 2, NearExportEnd: 1}
+			if !smallWindow {
+				want.ExcludedSessions, want.PossiblyClipped = 1, 1
+			}
+			if report.ExportCompleteness != "unknown" || window.Coverage != want {
 				t.Fatal("edge warning must not establish export completeness")
+			}
+			if smallWindow {
+				assertSessionOutcomeCohort(t, window.Cohort, 0)
+			} else {
+				metrics := window.Cohort
+				if metrics.EligibleSessions != 1 || metrics.AcceptedSessions != 0 || metrics.RejectedSessions != 1 ||
+					metrics.CostPerAcceptedSessionUSD != nil || metrics.AcceptancePercent == nil || *metrics.AcceptancePercent != 0 {
+					t.Fatal("only possible-start clipping should exclude the accepted session", metrics)
+				}
+				assertSessionOutcomeMoneyValue(t, metrics.RecordedSpendUSD, "1")
+				assertSessionOutcomeMoneyValue(t, metrics.NeverAcceptedSpendUSD, "1")
 			}
 		}
 	}
@@ -235,6 +252,7 @@ func TestSessionOutcomeCLIUnownedClippingIsSeparate(t *testing.T) {
 					"Owned sessions: 3; excluded sessions: 1 (each excluded once)",
 					"Unowned clipped sessions: 1 (owned outside this period; outside owned counts and headline cohort)",
 					"Cross-period sessions (not excluded for crossing alone): 0",
+					"Sessions near the export's last row: 0 (not excluded for this warning; the cost may be low; export more later rows)",
 				} {
 					if strings.Count(out.String(), want) != windows {
 						t.Fatalf("unowned coverage changed owned counts or lost its separate line: %q", want)
@@ -256,7 +274,7 @@ func assertSessionOutcomeUnownedCoverage(t *testing.T, data []byte) {
 		if coverage.UnownedClipped != 1 || coverage.Sessions != 3 || coverage.ExcludedSessions != 1 {
 			t.Fatal("unowned intersecting session must count once and remain separate from owned sessions")
 		}
-		if coverage.CrossesPeriodEnd != 0 || coverage.PossiblyClipped != 0 {
+		if coverage.CrossesPeriodEnd != 0 || coverage.PossiblyClipped != 0 || coverage.NearExportEnd != 0 {
 			t.Fatal("unowned clipping must not change owned clipping counts")
 		}
 	}

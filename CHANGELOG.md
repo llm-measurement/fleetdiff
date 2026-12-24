@@ -15,11 +15,17 @@ Notable user-visible changes are recorded here, newest first.
   their known spend, plus an explicitly labeled "at least" floor across all
   outcome-labeled sessions when costs are missing. Accept a UTF-8 BOM in the
   outcomes CSV; refuse padded session IDs rather than silently mismatching them.
-- Leave agentgateway export cost blank for a 2xx request with an error and
-  missing usage, including interrupted streams, instead of presenting the
+- Leave agentgateway export cost blank for a 2xx model call with no recorded
+  usage, with or without an error, instead of presenting the
   stored zero as a known charge. v0.16.0 also had the old rule; regenerate
   affected canonical exports with the corrected exporter. This does not price
-  missing provider usage or turn gateway rows into physical attempts.
+  missing provider usage or turn gateway rows into physical attempts. Preserve
+  status, partial usage and recorded zero on non-model operations such as
+  `count_tokens`.
+- Warn about sessions near the export's end without dropping their known
+  spend from the headline. Recommend several hours of later context. Truncate
+  the printed "at least" floor down to six decimals, retaining smaller nonzero
+  amounts and full JSON precision.
 
 ## [0.16.0]
 

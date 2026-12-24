@@ -66,6 +66,7 @@ type SessionOutcomeCoverage struct {
 	MissingSpend     uint64 `json:"missing_spend"`
 	InvalidSpend     uint64 `json:"invalid_spend"`
 	CrossesPeriodEnd uint64 `json:"crosses_period_end"`
+	NearExportEnd    uint64 `json:"near_export_end"`
 	// UnownedClipped counts intersecting sessions first observed outside this window.
 	UnownedClipped       uint64 `json:"unowned_clipped"`
 	PossiblyClipped      uint64 `json:"possibly_clipped"`

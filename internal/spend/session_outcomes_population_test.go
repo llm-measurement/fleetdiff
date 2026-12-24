@@ -6,6 +6,7 @@ package spend
 import (
 	"fmt"
 	"math/big"
+	"reflect"
 	"testing"
 )
 
@@ -28,24 +29,21 @@ func TestSessionOutcomesCrossPeriodContext(t *testing.T) {
 					t.Fatal(err)
 				}
 				before, after := report.Windows[0], report.Windows[1]
-				if before.Coverage.CrossesPeriodEnd != 1 || after.Coverage.UnownedClipped != 1 || after.Coverage.Sessions != 0 {
+				want := SessionOutcomeCoverage{Sessions: 1, CrossesPeriodEnd: 1}
+				if !later {
+					want.NearExportEnd = 1
+				}
+				if before.Coverage != want || after.Coverage != (SessionOutcomeCoverage{UnownedClipped: 1}) {
 					t.Fatal("first-call ownership or crossing coverage lost", report.Windows)
 				}
 				assertOutcomeEmptyCohort(t, after.Cohort)
-				if later {
-					if before.Coverage.ExcludedSessions != 0 || before.Coverage.PossiblyClipped != 0 || before.Cohort.AcceptedSessions != 1 {
-						t.Fatal("covered cross-period session was excluded", before)
-					}
-					outcomeMoney(t, before.Cohort.CostPerAcceptedSessionUSD, "3")
-				} else {
-					if before.Coverage.ExcludedSessions != 1 || before.Coverage.PossiblyClipped != 1 || before.ExcludedOutcomes.AcceptedSessions != 1 {
-						t.Fatal("export-end risk was hidden", before)
-					}
-					outcomeMoney(t, before.ExcludedOutcomes.KnownSpendUSD, "3")
-					assertOutcomeEmptyCohort(t, before.Cohort)
+				assertOutcomeAcceptedKnownCost(t, before.Cohort, "3")
+				if len(before.Models) != 1 || before.Models[0].Mixed || !reflect.DeepEqual(before.Models[0].Metrics, before.Cohort) || len(after.Models) != 0 {
+					t.Fatal("whole-session model costs must remain in the first-call period", report.Windows)
 				}
-				if before.AllOutcomesFloor != nil {
-					t.Fatal("complete costs acquired a missing-cost floor")
+				if before.ExcludedOutcomes != (SessionOutcomePopulation{}) || after.ExcludedOutcomes != (SessionOutcomePopulation{}) ||
+					before.AllOutcomesFloor != nil || after.AllOutcomesFloor != nil {
+					t.Fatal("tail warning or unowned context entered excluded populations or cost floors", report.Windows)
 				}
 			})
 		}
@@ -75,14 +73,28 @@ func TestSessionOutcomesExcludedPopulationAndFloor(t *testing.T) {
 				t.Fatal(err)
 			}
 			window := report.Windows[0]
-			outcomeMoney(t, window.Cohort.CostPerAcceptedSessionUSD, "3.5")
+			if window.Coverage != (SessionOutcomeCoverage{
+				Sessions: 6, ExcludedSessions: 3, MissingOutcomes: 1, MissingSpend: 1, InvalidSpend: 1,
+				CrossesPeriodEnd: 1, NearExportEnd: 1, UnownedClipped: 1,
+			}) {
+				t.Fatal("tail warning must not exclude or migrate the crossing session", window.Coverage)
+			}
+			metrics := window.Cohort
+			if metrics.EligibleSessions != 3 || metrics.AcceptedSessions != 2 || metrics.RejectedSessions != 1 ||
+				metrics.AcceptancePercent == nil || *metrics.AcceptancePercent != float64(200)/3 {
+				t.Fatal("whole known crossing cost must enter the same accepted/rejected cohort", metrics)
+			}
+			outcomeMoney(t, metrics.RecordedSpendUSD, "8.5")
+			outcomeMoney(t, metrics.NeverAcceptedSpendUSD, "2")
+			outcomeMoney(t, metrics.CostPerAcceptedSessionUSD, "4.25")
 			excluded := window.ExcludedOutcomes
-			if excluded.AcceptedSessions != 2 || excluded.RejectedSessions != 1 || excluded.MissingSpend != 1 || excluded.InvalidSpend != 1 {
+			if excluded.AcceptedSessions != 1 || excluded.RejectedSessions != 1 || excluded.MissingSpend != 1 || excluded.InvalidSpend != 1 {
 				t.Fatal("excluded outcomes hidden or counted twice", excluded)
 			}
-			outcomeMoney(t, excluded.KnownSpendUSD, "12")
+			outcomeMoney(t, excluded.KnownSpendUSD, "7")
 			floor := window.AllOutcomesFloor
-			if floor == nil || floor.Population.AcceptedSessions != 3 || floor.Population.RejectedSessions != 2 {
+			if floor == nil || floor.Population.AcceptedSessions != 3 || floor.Population.RejectedSessions != 2 ||
+				floor.Population.MissingSpend != 1 || floor.Population.InvalidSpend != 1 {
 				t.Fatal("floor denominator must include every owned accepted session", floor)
 			}
 			outcomeMoney(t, floor.Population.KnownSpendUSD, "15.5")
