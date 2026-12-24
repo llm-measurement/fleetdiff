@@ -9,7 +9,7 @@ on:
         description: Published release tag
         type: string
         required: true
-        default: v0.16.0
+        default: v0.17.0
       expected_commit:
         description: Reviewed release source commit
         type: string

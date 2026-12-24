@@ -169,11 +169,11 @@ are not zero, and session IDs do not establish task acceptance.
 Missing price configuration can leave `cost` null; no recorded-price coverage
 is claimed for such rows.
 
-### Model Calls Without Usage After v0.16.0
+### Model Calls Without Usage In v0.17.0
 
 agentgateway 1.8.1 can store zero cost when a model response supplies no usage,
 whether it is interrupted or finishes normally. An error marker is not required.
-The export correction after v0.16.0 leaves `spend` blank (JSONL null) when **all**
+The v0.17.0 export correction leaves `spend` blank (JSONL null) when **all**
 of these hold: HTTP status is 200-299, `gen_ai_operation_name` is `chat`,
 `text_completion`, `responses`, or `messages`, and `input_tokens`, `output_tokens`,
 and `total_tokens` are all NULL. Other operations, including free `count_tokens`,

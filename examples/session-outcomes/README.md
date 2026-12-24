@@ -1,7 +1,7 @@
 # Session Outcome Example
 
 All identities, costs and outcomes here are synthetic. Requires a fleetdiff
-build with `--session-outcomes` (planned for v0.17.0), not v0.16.0.
+v0.17.0 or newer with `--session-outcomes`, not v0.16.0.
 
 From the repository root:
 

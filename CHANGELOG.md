@@ -4,14 +4,18 @@ Notable user-visible changes are recorded here, newest first.
 
 ## [Unreleased]
 
+## [0.17.0]
+
+See the [release notes](docs/releases/v0.17.0.md).
+
 - Add opt-in cost per accepted session from local LiteLLM and agentgateway
   exports joined to a private `session_id,outcome` CSV. Report accepted plus
   rejected eligible spend per accepted session, acceptance rate and rejected
   spend, with separate missing-outcome/spend and period-edge coverage. Keep
   identities keyed and retries recorded-only, never a cost multiplier. See the
   [session outcome guide](docs/SESSION_OUTCOMES.md).
-- Include complete cross-period sessions in their first-call period when the
-  export has later context. Disclose excluded accepted/rejected sessions and
+- Keep cross-period sessions in their first-call period with their full known
+  spend. Disclose excluded accepted/rejected sessions and
   their known spend, plus an explicitly labeled "at least" floor across all
   outcome-labeled sessions when costs are missing. Accept a UTF-8 BOM in the
   outcomes CSV; refuse padded session IDs rather than silently mismatching them.

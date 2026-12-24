@@ -29,13 +29,14 @@ and missing-row checks for LiteLLM.
 <a id="1-install-v0140"></a>
 <a id="1-install-v0141"></a>
 <a id="1-install-v0150"></a>
+<a id="1-install-v0160"></a>
 
-### 1. Install v0.16.0
+### 1. Install v0.17.0
 
 Linux or macOS; needs curl, gh, shasum and tar. The installer checks the release before unpacking it.
 
 ```sh
-bash -o pipefail -c 'curl --fail --location --proto "=https" --tlsv1.2 https://raw.githubusercontent.com/llm-measurement/fleetdiff/0d7db95c5bb3013f8c564c91fbb07b6235a2664e/scripts/install.sh | sh -s -- v0.16.0 ./fleetdiff-install'
+bash -o pipefail -c 'curl --fail --location --proto "=https" --tlsv1.2 https://raw.githubusercontent.com/llm-measurement/fleetdiff/0d7db95c5bb3013f8c564c91fbb07b6235a2664e/scripts/install.sh | sh -s -- v0.17.0 ./fleetdiff-install'
 ./fleetdiff-install/fleetdiff --version
 ```
 
@@ -132,16 +133,16 @@ The summary-file path also shows session concentration:
 
 ## Install
 
-The installer verifies the v0.16.0 platform binary for your machine.
+The installer verifies the v0.17.0 platform binary for your machine.
 For public release downloads, `gh` need not be signed in.
-For manual downloads, use the [v0.16.0 archives](https://github.com/llm-measurement/fleetdiff/releases/tag/v0.16.0)
+For manual downloads, use the [v0.17.0 archives](https://github.com/llm-measurement/fleetdiff/releases/tag/v0.17.0)
 and [verification instructions](docs/OPERATIONS.md#install-and-verify).
 An administrator can verify and transfer artifacts through an approved internal mirror.
 
 With a security-patched Go 1.26 toolchain, install the same version from its module:
 
 ```sh
-go install github.com/llm-measurement/fleetdiff/cmd/fleetdiff@v0.16.0
+go install github.com/llm-measurement/fleetdiff/cmd/fleetdiff@v0.17.0
 ```
 
 The executable goes to `GOBIN`, or `$(go env GOPATH)/bin` when unset.
@@ -180,7 +181,7 @@ Guides: [LiteLLM spend](https://llm-measurement.github.io/litellm-spend.html) | 
 - [agentgateway request logs](docs/AGENTGATEWAY.md): PostgreSQL or completed SQLite snapshots; user, team and session views.
 - [LiteLLM spend exports](examples/litellm-spend/README.md): SQL, periods, groupings and source accounting.
 - [Session-budget review](docs/SESSION_BUDGET.md): single-period recorded totals and cap review.
-- [Cost per accepted session](docs/SESSION_OUTCOMES.md): planned for v0.17.0;
+- [Cost per accepted session](docs/SESSION_OUTCOMES.md): available in v0.17.0;
   join team outcomes to local LiteLLM or agentgateway exports.
 - [Cache writes after pauses](docs/CACHE_PAUSES.md): optional single-period write estimates and coverage.
 - [Model-mix what-if](docs/WHAT_IF.md): exact re-pricing at dated, tiered prices, with an output-length sensitivity band.
@@ -192,7 +193,7 @@ Guides: [LiteLLM spend](https://llm-measurement.github.io/litellm-spend.html) | 
 - <a id="questions-it-answers"></a><a id="user-and-session-contributors"></a> [Questions and contributor rankings](docs/WORKFLOWS.md#questions-it-answers).
 - <a id="how-it-works"></a><a id="use-your-own-data"></a><a id="reading-the-results"></a> [How summary comparison works](docs/WORKFLOWS.md#how-it-works), [comparison contract](docs/COMPARISON.md) and [investigation contract](docs/INVESTIGATION.md).
 - <a id="built-to-be-checked"></a> [Operations](docs/OPERATIONS.md), [resource measurements](docs/BENCHMARKS.md) and [checks](docs/WORKFLOWS.md#built-to-be-checked).
-- <a id="docs"></a> [FAQ](docs/FAQ.md), [security](SECURITY.md), [release notes](docs/releases/v0.16.0.md) and [release procedure](docs/RELEASING.md).
+- <a id="docs"></a> [FAQ](docs/FAQ.md), [security](SECURITY.md), [release notes](docs/releases/v0.17.0.md) and [release procedure](docs/RELEASING.md).
 
 Questions or feedback: [open an issue](https://github.com/llm-measurement/fleetdiff/issues).
 See [Contributing](CONTRIBUTING.md) for checks and signed, signed-off commits.
