@@ -17,11 +17,15 @@ func renderSessionOutcomePopulation(out io.Writer, window spend.SessionOutcomeWi
 	fmt.Fprintf(out, "  Excluded sessions with outcomes: %s accepted; %s rejected; known spend: %s.\n",
 		spendNumber(population.AcceptedSessions), spendNumber(population.RejectedSessions),
 		sessionOutcomeKnownUSD(population.KnownSpendUSD))
-	if floor := window.AllOutcomesFloor; floor != nil {
-		population = floor.Population
-		fmt.Fprintf(out, "  All owned sessions with outcomes: %s accepted; %s rejected; known spend: %s.\n",
-			spendNumber(population.AcceptedSessions), spendNumber(population.RejectedSessions),
-			sessionOutcomeKnownUSD(population.KnownSpendUSD))
+	fmt.Fprintf(out, "  Sessions without outcomes: %s; known spend: %s; %s missing spend; %s invalid spend.\n",
+		spendNumber(window.Coverage.MissingOutcomes), sessionOutcomeKnownUSD(window.UnlabeledKnownSpendUSD),
+		spendNumber(window.UnlabeledMissingSpend), spendNumber(window.UnlabeledInvalidSpend))
+	fmt.Fprintln(out, "  Unlabeled spend is outside both cost ratios; no outcome is inferred. Known spend is not a total when costs are missing.")
+}
+
+func renderSessionOutcomeFloor(out io.Writer, floor *spend.SessionOutcomeCostFloor) {
+	if floor != nil {
+		population := floor.Population
 		if floor.CostPerAcceptedAtLeastUSD == nil {
 			fmt.Fprintln(out, "  Cost floor: unavailable; no accepted sessions among all owned sessions with outcomes.")
 		} else {
@@ -29,6 +33,9 @@ func renderSessionOutcomePopulation(out io.Writer, window spend.SessionOutcomeWi
 				"(known spend on every outcome-labeled session / all accepted sessions).\n",
 				sessionOutcomeFloorUSD(floor.CostPerAcceptedAtLeastUSD))
 		}
+		fmt.Fprintf(out, "  All owned sessions with outcomes: %s accepted; %s rejected; known spend: %s.\n",
+			spendNumber(population.AcceptedSessions), spendNumber(population.RejectedSessions),
+			sessionOutcomeKnownUSD(population.KnownSpendUSD))
 		fmt.Fprintf(out, "  This floor is not the headline cohort ratio; missing spend is not zero "+
 			"(%s sessions missing spend; %s invalid). It covers observed sessions, not unseen requests.\n",
 			spendNumber(population.MissingSpend), spendNumber(population.InvalidSpend))
