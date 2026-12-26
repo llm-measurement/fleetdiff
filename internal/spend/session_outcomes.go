@@ -33,12 +33,15 @@ type SessionOutcomeReport struct {
 
 // SessionOutcomeWindow owns sessions whose first observed call starts in Period.
 type SessionOutcomeWindow struct {
-	Period           Period                   `json:"period"`
-	Coverage         SessionOutcomeCoverage   `json:"coverage"`
-	Cohort           SessionOutcomeMetrics    `json:"cohort"`
-	ExcludedOutcomes SessionOutcomePopulation `json:"excluded_outcomes"`
-	AllOutcomesFloor *SessionOutcomeCostFloor `json:"all_outcomes_floor"`
-	Models           []SessionOutcomeModel    `json:"models"`
+	Period                 Period                   `json:"period"`
+	Coverage               SessionOutcomeCoverage   `json:"coverage"`
+	Cohort                 SessionOutcomeMetrics    `json:"cohort"`
+	ExcludedOutcomes       SessionOutcomePopulation `json:"excluded_outcomes"`
+	AllOutcomesFloor       *SessionOutcomeCostFloor `json:"all_outcomes_floor"`
+	UnlabeledKnownSpendUSD *string                  `json:"unlabeled_known_spend_usd"`
+	UnlabeledMissingSpend  uint64                   `json:"unlabeled_missing_spend_sessions"`
+	UnlabeledInvalidSpend  uint64                   `json:"unlabeled_invalid_spend_sessions"`
+	Models                 []SessionOutcomeModel    `json:"models"`
 }
 
 // SessionOutcomePopulation retains known spend even when a session is excluded.

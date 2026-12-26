@@ -60,7 +60,7 @@ func renderSessionOutcomes(out io.Writer, report spend.SessionOutcomeReport) {
 		}
 		fmt.Fprintf(out, "\n%s: %s to %s (end exclusive).\n", label,
 			window.Period.Start.Format(time.RFC3339Nano), window.Period.End.Format(time.RFC3339Nano))
-		renderSessionOutcomeMetrics(out, window.Cohort, cohortMoney[i])
+		renderSessionOutcomeMetricsWithFloor(out, window.Cohort, cohortMoney[i], window.AllOutcomesFloor)
 		renderSessionOutcomeCoverage(out, window.Coverage)
 		renderSessionOutcomePopulation(out, window)
 		fmt.Fprintln(out, "By uniform recorded model")
@@ -93,11 +93,16 @@ func renderSessionOutcomes(out io.Writer, report spend.SessionOutcomeReport) {
 }
 
 func renderSessionOutcomeMetrics(out io.Writer, metrics spend.SessionOutcomeMetrics, money sessionOutcomeMoneyText) {
+	renderSessionOutcomeMetricsWithFloor(out, metrics, money, nil)
+}
+
+func renderSessionOutcomeMetricsWithFloor(out io.Writer, metrics spend.SessionOutcomeMetrics, money sessionOutcomeMoneyText, floor *spend.SessionOutcomeCostFloor) {
 	if metrics.CostPerAcceptedSessionUSD == nil {
 		fmt.Fprintln(out, "  Cost per accepted session: unavailable; no accepted sessions in the eligible cohort.")
 	} else {
 		fmt.Fprintf(out, "  Cost per accepted session: %s.\n", money.costPerAccepted)
 	}
+	renderSessionOutcomeFloor(out, floor)
 	if metrics.AcceptancePercent == nil {
 		fmt.Fprintln(out, "  Acceptance rate: unavailable; no eligible sessions.")
 	} else {

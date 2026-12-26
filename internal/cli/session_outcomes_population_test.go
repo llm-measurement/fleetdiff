@@ -23,6 +23,7 @@ func TestSessionOutcomePopulationText(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
+	renderSessionOutcomeFloor(&out, window.AllOutcomesFloor)
 	renderSessionOutcomePopulation(&out, window)
 	for _, text := range []string{
 		"Excluded sessions with outcomes: 2 accepted; 1 rejected; known spend: $2.00",
@@ -45,6 +46,7 @@ func TestSessionOutcomePopulationEmptyAndNoAcceptedText(t *testing.T) {
 		t.Fatal(out.String())
 	}
 	out.Reset()
+	renderSessionOutcomeFloor(&out, &spend.SessionOutcomeCostFloor{})
 	renderSessionOutcomePopulation(&out, spend.SessionOutcomeWindow{AllOutcomesFloor: &spend.SessionOutcomeCostFloor{}})
 	if !strings.Contains(out.String(), "Cost floor: unavailable; no accepted sessions") {
 		t.Fatal(out.String())

@@ -4,6 +4,13 @@ Notable user-visible changes are recorded here, newest first.
 
 ## [Unreleased]
 
+- Show known spend and spend gaps for sessions without an outcome in both
+  LiteLLM and agentgateway session-outcome reports. Keep that spend outside
+  both ratios; put the all-outcomes cost floor directly beside the
+  eligible-cohort headline and explain selection from missing costs. Recommend
+  equal later follow-up when comparing periods. Ratio definitions and money
+  precision are unchanged.
+
 ## [0.17.0]
 
 See the [release notes](docs/releases/v0.17.0.md).

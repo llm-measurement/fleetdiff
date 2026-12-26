@@ -21,8 +21,10 @@ export, the session ID alone identifies a session.
 
 Keep the spend export and outcomes CSV private. Supply completed request rows
 with context before and several hours after the selected periods, including
-every request in the sessions being measured. Long-running sessions can need
-still more context. Use the same secret for repeat comparisons;
+every request in the sessions being measured. Give both periods the same
+amount of later follow-up, measured from each period's end; otherwise the
+later period can appear cheaper just because fewer late calls are visible.
+Long-running sessions can need still more context. Use the same secret for repeat comparisons;
 without one, the report uses a new ephemeral secret.
 
 ```sh
@@ -67,6 +69,7 @@ Tail warnings do not certify that a session has no later unseen calls.
 | Rejected (never accepted) spend | Recorded spend on explicitly rejected eligible sessions |
 | Coverage | Missing outcomes, unmatched outcomes, missing/invalid spend, possible export-start cuts and informational export-tail warnings, each named separately; crossing the period end alone does not exclude |
 | Excluded outcomes | Accepted and rejected counts and known spend on excluded sessions with an outcome, even when some costs are missing |
+| Sessions without outcomes | Known recorded spend and missing/invalid-spend session counts on owned, unlabeled sessions; outside both cost ratios, never treated as rejection |
 | At least cost floor | When costs are missing or invalid: known spend on **every** owned session with an outcome, divided by **all** accepted sessions, including excluded sessions |
 
 No accepted sessions means no cost-per-accepted ratio. No eligible sessions
@@ -79,6 +82,12 @@ counted in both coverage rows but excluded only once. An outcome without a
 session is checked against the entire context export, not just the selected
 period. A missing outcome is never treated as rejection.
 
+When spend is missing, read the headline and the floor together. They print
+next to each other. One missing call excludes its whole session from the
+headline, so long or expensive sessions can be disproportionately absent.
+The headline is a description of the eligible cohort, not a lower bound or an
+estimate of the cost of all sessions.
+
 The floor is a separate population from the headline, not a replacement for
 it. Its numerator includes known spend on excluded accepted **and rejected**
 sessions; unknown and invalid amounts contribute no known spend, not an
@@ -88,7 +97,9 @@ the period. No acceptances means no floor ratio. Text truncates the floor
 downward to six decimal places, using enough digits to show a smaller nonzero
 floor; JSON keeps full precision. It covers the observed, outcome-labeled sessions,
 not requests absent from the export, provider invoices or future work. Compare
-the exclusion counts before interpreting a change in the headline metric.
+the exclusion counts and unlabeled spend before interpreting a change in the
+headline metric. A known-spend subtotal of zero alongside missing/invalid
+costs does not mean those sessions were free.
 
 The one-hour file-edge warning is a heuristic, not a session timeout or a
 claim that no unseen requests exist. `--session-counter-window` changes that

@@ -24,6 +24,7 @@ type sessionOutcomeWindowBuilder struct {
 	models            map[[32]byte]*sessionOutcomeMetricBuilder
 	mixed             sessionOutcomeMetricBuilder
 	excluded, labeled sessionOutcomePopulationBuilder
+	unlabeledKnown    big.Rat
 	intersectionMask  uint8
 }
 
@@ -68,6 +69,15 @@ func (builder *sessionOutcomeWindowBuilder) collect(input *sessionOutcomeInput, 
 			continue
 		}
 		label := input.labels.values[id]
+		if label == outcomeUnknown {
+			builder.unlabeledKnown.Add(&builder.unlabeledKnown, &state.spend)
+			if state.missingSpend {
+				builder.window.UnlabeledMissingSpend++
+			}
+			if state.invalidSpend {
+				builder.window.UnlabeledInvalidSpend++
+			}
+		}
 		crosses, possible := state.clipping(builder.window.Period, input, opts)
 		if input.last.Sub(state.last) <= opts.BoundaryWindow {
 			builder.window.Coverage.NearExportEnd++
@@ -203,6 +213,10 @@ func (builder *sessionOutcomeWindowBuilder) finish(aliases map[[32]byte]int, sho
 	builder.window.Cohort = builder.cohort.finish()
 	builder.window.ExcludedOutcomes = builder.excluded.finish()
 	builder.window.AllOutcomesFloor = builder.labeled.floor()
+	if builder.window.Coverage.MissingOutcomes != 0 {
+		text := costText(&builder.unlabeledKnown)
+		builder.window.UnlabeledKnownSpendUSD = &text
+	}
 	ids := make([][32]byte, 0, len(builder.models))
 	for id := range builder.models {
 		ids = append(ids, id)
