@@ -94,7 +94,15 @@ and independently follow the verification instructions in OPERATIONS before
 publishing. The workflow does not overwrite an existing release.
 
 The workflow uses the version's notes in `docs/releases/` as its draft release
-body. Prepare the installer default and matching README instructions on the
+body. Write inline Markdown links relative to the notes. For example, use
+`../INSPECT.md` for the [inspection guide](INSPECT.md). On a tag, the workflow
+converts repository links to full URLs pinned to that tag. It checks them with anonymous
+HTTPS requests and verifies section anchors before creating the draft.
+Use GitHub, raw.githubusercontent.com or pkg.go.dev for external references.
+To check an existing tag locally, run `python3 -B scripts/release_notes.py v0.18.0`
+with an authenticated GitHub CLI. Only the published copy is rewritten.
+
+Prepare the installer default and matching README instructions on the
 release PR, keeping them held for review until release approval. Before outreach,
 verify that every advertised version is downloadable. Do not replace immutable tags
 or artifacts to correct a failed publication; fix forward with a new version if
