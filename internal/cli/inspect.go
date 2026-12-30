@@ -32,12 +32,17 @@ Options:
   --input-format auto|json|proto|file-proto
                                       auto reads JSON; select binary framing explicitly
   --top N                             Show 1-100 candidates per ranking (default 10)
+  --output-limits                     Compare requested limits and output by route
+  --route-attribute KEY               Route string on model spans (default gen_ai.request.model)
+  --show-route-values                 Print custom route values in text and JSON with
+                                      --output-limits and --route-attribute. Keep reports private.
   --show-hashes                       Include pseudonymous, linkable hashes
   --show-names                        Reveal custom attribute names, never their values
   --secret-env NAME                   Use a secret from the environment instead of a fresh per-run key
   --help                              Show this help
 
-No uploads, listeners, or file writes. Default reports use aliases, not raw values.
+No uploads, listeners, or file writes. Default reports use aliases.
+With --output-limits, model rows can include recognized public model IDs.
 Limits: 32 MiB input, 8 MiB per OTLP record, 100000 spans, 128 attribute dimensions.
 Exit status: 0 report/help (including partial readiness), 1 input/output error,
 2 invalid options. Inspect describes the capture; it does not generate summaries.
@@ -53,6 +58,9 @@ func runInspect(args []string, in io.Reader, out, errout io.Writer) int {
 	hashes := flags.Bool("show-hashes", false, "")
 	names := flags.Bool("show-names", false, "")
 	secret := flags.String("secret-env", "", "")
+	limits := flags.Bool("output-limits", false, "")
+	route := flags.String("route-attribute", "", "")
+	showValues := flags.Bool("show-route-values", false, "")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			if _, err := io.WriteString(out, inspectHelp); err != nil {
@@ -65,7 +73,13 @@ func runInspect(args []string, in io.Reader, out, errout io.Writer) int {
 	if flags.NArg() != 1 || *top < 1 || *top > 100 || !slices.Contains([]string{"text", "json"}, *format) || !slices.Contains([]string{"auto", "json", "proto", "file-proto"}, *inputFormat) {
 		return fail(2, "supply one capture, supported formats, and top between 1 and 100; run fleetdiff inspect --help")
 	}
-	r, err := inspect.Inspect(flags.Arg(0), in, inspect.Options{InputFormat: *inputFormat, Top: *top, ShowHashes: *hashes, ShowNames: *names, SecretEnv: *secret})
+	if *route != "" && (!*limits || strings.TrimSpace(*route) == "") {
+		return fail(2, "--route-attribute requires --output-limits and a span attribute name")
+	}
+	r, err := inspect.Inspect(flags.Arg(0), in, inspect.Options{
+		InputFormat: *inputFormat, Top: *top, ShowHashes: *hashes, ShowNames: *names,
+		SecretEnv: *secret, OutputLimits: *limits, RouteAttribute: *route, ShowRouteValues: *showValues,
+	})
 	if err != nil {
 		return fail(1, err.Error())
 	}
@@ -132,6 +146,9 @@ func renderInspection(out io.Writer, r inspect.Report, top int) {
 				fmt.Fprintf(out, "    %s: %s (%s)\n", label, intervalText(bounds), shareText(&share, &bounds))
 			}
 		}
+	}
+	if r.OutputLimits != nil {
+		renderOutputLimits(out, r.OutputLimits, top)
 	}
 	fmt.Fprintln(out, "\nCapture notes")
 	for _, note := range r.Notes {
