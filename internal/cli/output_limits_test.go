@@ -6,6 +6,9 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -30,6 +33,52 @@ func runLimits(t *testing.T, raw string, opts ...string) string {
 		t.Fatalf("exit %d, stderr %q, or leaked a private value", code, errs.String())
 	}
 	return out.String()
+}
+
+func TestReleaseBinaryOutputLimits(t *testing.T) {
+	binary := os.Getenv("FLEETDIFF_RELEASE_BINARY")
+	if binary == "" {
+		t.Skip("set FLEETDIFF_RELEASE_BINARY to test a packaged executable")
+	}
+	prices, _, err := reprice.Bundled()
+	if err != nil || len(prices.Models) == 0 {
+		t.Fatal("missing public prices")
+	}
+	public := prices.Models[0].ID
+	const private, route = "PRIVATE-model", "PRIVATE-route"
+	span := func(model string) string {
+		return limitString("gen_ai.request.model", model) + "," + limitString("app.route", route) +
+			`,{"key":"gen_ai.request.max_tokens","value":{"intValue":"40"}},{"key":"gen_ai.usage.output_tokens","value":{"intValue":"12"}}`
+	}
+	raw := limitCapture(span(public), span(private))
+	run := func(opts ...string) []inspect.RouteOutput {
+		t.Helper()
+		args := append([]string{"inspect", "--format", "json", "--output-limits"}, opts...)
+		cmd := exec.Command(binary, append(args, "-")...)
+		cmd.Stdin = strings.NewReader(raw)
+		data, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatal(err, string(data))
+		}
+		if bytes.Contains(data, []byte(private)) || bytes.Contains(data, []byte(route)) != slices.Contains(opts, "--show-route-values") {
+			t.Fatal("unexpected disclosure in packaged output")
+		}
+		var report inspect.Report
+		if json.Unmarshal(data, &report) != nil || report.OutputLimits == nil {
+			t.Fatal("missing output limits")
+		}
+		return report.OutputLimits.Routes
+	}
+	rows := run()
+	if len(rows) != 2 || !((rows[0].Model == public && rows[1].Model == "") || (rows[1].Model == public && rows[0].Model == "")) {
+		t.Fatal("expected one public model and one alias")
+	}
+	if rows := run("--route-attribute", "app.route"); len(rows) != 1 || rows[0].RouteValue != "" {
+		t.Fatal("expected a hidden custom route")
+	}
+	if rows := run("--route-attribute", "app.route", "--show-route-values"); len(rows) != 1 || rows[0].RouteValue != route {
+		t.Fatal("missing opted-in custom route")
+	}
 }
 
 func TestInspectOutputLimits(t *testing.T) {

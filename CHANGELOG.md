@@ -4,6 +4,13 @@ Notable user-visible changes are recorded here, newest first.
 
 ## [Unreleased]
 
+## [0.18.0]
+
+See the [release notes](docs/releases/v0.18.0.md).
+
+- Compare requested output limits with observed output percentiles, coverage
+  and length stops by model or custom route with `inspect --output-limits`.
+  Custom route values require `--show-route-values`.
 - Show known spend and spend gaps for sessions without an outcome in both
   LiteLLM and agentgateway session-outcome reports. Keep that spend outside
   both ratios; put the all-outcomes cost floor directly beside the

@@ -44,6 +44,9 @@ FLEETDIFF_RELEASE_BINARY=/path/to/fleetdiff go test ./internal/cli \
   -run '^TestReleaseBinary' -count=1 -v
 ```
 
+`TestReleaseBinaryOutputLimits` checks that grouping by model reveals only
+public IDs and custom route values require explicit opt-in.
+
 `TestReleaseBinarySpend` checks the LiteLLM synthetic example in CSV, JSON and
 JSONL on each platform, including raw-identity suppression and quality counts.
 The Linux AMD64 archive also runs the pinned LiteLLM writer -> PostgreSQL ->
@@ -97,7 +100,7 @@ verify that every advertised version is downloadable. Do not replace immutable t
 or artifacts to correct a failed publication; fix forward with a new version if
 any release content must change.
 
-## After Publishing v0.17.0
+## After Publishing v0.18.0
 
 From an anonymous clone in a fresh directory outside any synced workspace:
 
@@ -106,7 +109,7 @@ From an anonymous clone in a fresh directory outside any synced workspace:
    [OPERATIONS](OPERATIONS.md#install-and-verify). Confirm the signed tag and
    recorded build revision match the approved commit.
 2. Run the README's verified installer into a new directory. Confirm the native
-   executable reports `v0.17.0`, then run the packaged-binary tests above.
+   executable reports `v0.18.0`, then run the packaged-binary tests above.
 3. Set `FLEETDIFF_BIN` to that freshly installed executable and run the exact
    [pinned database test](../examples/litellm-spend/TESTING.md#pinned-database-integration).
    It exercises the real pinned writer, a SELECT-only SQL export and the released
