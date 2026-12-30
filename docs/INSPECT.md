@@ -15,6 +15,61 @@ Put flags before the input. [Three capture recipes](../examples/inspect/README.m
 cover the Collector file exporter, Python SDK, and LiteLLM. `sh examples/inspect.sh`
 runs a synthetic example without Docker or provider credentials.
 
+## Requested Output And Observed Usage
+
+Use `inspect --output-limits` to compare requested token limits with the
+output observed on the same model spans.
+
+```sh
+fleetdiff inspect --output-limits traces.jsonl
+fleetdiff inspect --output-limits --route-attribute app.route --format json traces.jsonl
+```
+
+By default, rows group by `gen_ai.request.model`. Each row keeps its alias.
+An exact public ID in the bundled price table also appears in text and in
+the JSON `model` field. For `provider/ID`, the provider must match the catalog
+and the span's `gen_ai.provider.name` (or `gen_ai.system` if absent) throughout
+that row. Only the public ID appears. Unknown models keep their aliases,
+even with `--show-route-values`.
+
+When one model serves several routes, select a string span attribute with
+`--route-attribute`. Custom values stay hidden by default, including values
+that happen to match a public ID. Missing or empty values appear under
+`unattributed`. Aliases follow first appearance. Use `--show-hashes`
+with the same `--secret-env` for linkable 128-bit route hashes across captures.
+Text shows the top routes by attempts and up to `--top` limits in ascending
+order per route. JSON includes every group under `output_limits`.
+
+**For local use only**, this command prints the selected route values.
+
+```sh
+fleetdiff inspect --output-limits --route-attribute app.route --show-route-values traces.jsonl
+```
+
+The output contains those values, including in saved reports. Text quotes and
+escapes them. JSON includes the original string as `route_value`. Choose an
+attribute you can safely display. The flag has no effect without
+`--output-limits` or when grouping by the requested model. Neither
+`--show-names` nor `--show-hashes` reveals custom route values.
+
+Each row groups one positive `gen_ai.request.max_tokens` value.
+The aliases `gen_ai.request.max_output_tokens` and
+`gen_ai.request.max_completion_tokens` are accepted. Conflicting or invalid
+values count separately from missing limits. For example, a row showing
+`requested 8192  paired 90/100  p50 120  p95 450  p99 720  max 720`
+has 90 usable replies. Inspect the ten gaps before drawing conclusions.
+
+Usage comes from `gen_ai.usage.output_tokens` or its completion alias.
+Nearest-rank percentiles include explicit zeroes and exclude missing, invalid,
+conflicting, unavailable or explicitly inferred output and inconsistent
+reasoning subtotals. Unknown origin is included and counted. A row with no
+pairs has no quantiles. Counts at and above the limit apply to pairs.
+Length stops count attempts with a `length`, `max_tokens` or
+`max_output_tokens` entry in `gen_ai.response.finish_reasons`, including
+attempts missing usage. Check those separately. Hitting a number alone
+does not establish truncation. A low historical p99 cannot establish that
+a smaller limit preserves answer quality. Inspection never changes requests.
+
 ## Questions And Readiness
 
 | Question | What inspect checks |
@@ -126,8 +181,10 @@ The file-based `inspect` command makes no network requests, opens no receiver,
 and writes no files. The explicit
 [native database modes](NATIVE_EXPORT.md) do not change inspection's offline
 behavior. Inspection holds decoded raw input transiently in memory to compute the report. A fresh
-cryptographic key is created for each run; aggregate state retains hashes and
-counts rather than raw values. Garbage collection is not a secure memory eraser.
+cryptographic key is created for each run. Output-limit groups retain public
+model labels where available and the selected custom route values only if
+you request them with `--show-route-values`. Garbage collection is not a secure
+memory eraser.
 
 Default output hides raw values, span/event names, file paths, arbitrary attribute
 names, and hashes. It exposes counts, known attribute names, and report-local

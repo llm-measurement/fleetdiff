@@ -44,6 +44,7 @@ type dimensionState struct {
 }
 
 type analyzer struct {
+	limits            *outputGroups
 	secret            []byte
 	result            Report
 	identities        []*identityState
@@ -54,8 +55,8 @@ type analyzer struct {
 	cleanUsage        uint64
 }
 
-// Inspect reads a bounded local capture and returns only counts, safe field
-// names, and aliases (or explicitly requested names/hashes). Errors never quote input.
+// Inspect reads a bounded local capture. Output limits can include public
+// model IDs. Custom route values require a separate opt-in. Errors never quote input.
 func Inspect(path string, stdin io.Reader, opts Options) (Report, error) {
 	if opts.Top < 1 || opts.Top > 100 {
 		return Report{}, errors.New("top must be between 1 and 100")
@@ -72,6 +73,16 @@ func Inspect(path string, stdin io.Reader, opts Options) (Report, error) {
 	}
 	defer clear(a.secret)
 	a.showNames = opts.ShowNames
+	if opts.OutputLimits {
+		key := opts.RouteAttribute
+		if key == "" {
+			key = requestModel
+		}
+		a.limits = &outputGroups{
+			key: key, routes: make(map[string]*routeGroup),
+			showValues: opts.ShowRouteValues && key != requestModel,
+		}
+	}
 	err = readInputs(path, stdin, func(data []byte, ext string) error {
 		a.result.Capture.Files++
 		a.result.Capture.Bytes += len(data)
@@ -184,6 +195,9 @@ func (a *analyzer) consume(req *traceRequest) error {
 				counts, err := accountTokens(attrs)
 				if err != nil {
 					return err
+				}
+				if a.limits != nil {
+					a.observeOutput(attrs, counts)
 				}
 				if err = mergeCounts(a.result.Metrics, counts.Metrics); err != nil {
 					return err

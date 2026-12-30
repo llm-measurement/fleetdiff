@@ -14,11 +14,14 @@ import (
 )
 
 type Options struct {
-	InputFormat string
-	Top         int
-	ShowHashes  bool
-	ShowNames   bool
-	SecretEnv   string
+	OutputLimits    bool
+	RouteAttribute  string
+	ShowRouteValues bool
+	InputFormat     string
+	Top             int
+	ShowHashes      bool
+	ShowNames       bool
+	SecretEnv       string
 }
 
 type Capture struct {
@@ -80,25 +83,29 @@ type Identity struct {
 }
 
 type Report struct {
-	Schema            string            `json:"schema"`
-	AccountingID      string            `json:"accounting_id"`
-	Hashing           string            `json:"hashing"`
-	Capture           Capture           `json:"capture"`
-	Metrics           map[string]uint64 `json:"metrics"`
-	ObservedCounters  map[string]uint64 `json:"observed_counters"`
-	MetricSaturations []string          `json:"metric_saturations"`
-	TokenObservations map[string]uint64 `json:"token_observations"`
-	UsageProvenance   map[string]uint64 `json:"usage_provenance"`
-	OperationMix      map[string]uint64 `json:"operation_mix"`
-	Readiness         Readiness         `json:"readiness"`
-	Dimensions        []Dimension       `json:"dimensions"`
-	Identities        []Identity        `json:"identities"`
-	NextSteps         []string          `json:"next_steps"`
-	Notes             []string          `json:"notes"`
+	Schema            string             `json:"schema"`
+	AccountingID      string             `json:"accounting_id"`
+	Hashing           string             `json:"hashing"`
+	Capture           Capture            `json:"capture"`
+	Metrics           map[string]uint64  `json:"metrics"`
+	ObservedCounters  map[string]uint64  `json:"observed_counters"`
+	MetricSaturations []string           `json:"metric_saturations"`
+	TokenObservations map[string]uint64  `json:"token_observations"`
+	UsageProvenance   map[string]uint64  `json:"usage_provenance"`
+	OperationMix      map[string]uint64  `json:"operation_mix"`
+	Readiness         Readiness          `json:"readiness"`
+	Dimensions        []Dimension        `json:"dimensions"`
+	Identities        []Identity         `json:"identities"`
+	NextSteps         []string           `json:"next_steps"`
+	Notes             []string           `json:"notes"`
+	OutputLimits      *OutputLimitReport `json:"output_limits,omitempty"`
 }
 
 func (a *analyzer) report(opts Options) Report {
 	r := a.result
+	if a.limits != nil {
+		r.OutputLimits = a.limits.report(opts.ShowHashes)
+	}
 	for _, state := range a.identities {
 		id := Identity{Field: state.field, Present: state.present, TokenCovered: state.tokenCovered, Distinct: state.distinct.Estimate(), NominalRSE: nominalRSE, Rankings: []Ranking{}}
 		aliases := map[uint64]string{}
